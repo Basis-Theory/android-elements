@@ -44,6 +44,16 @@ class CardNumberElementTests {
         org.junit.Assert.assertFalse(cardNumberElement.cardMetadata.toString().contains("4242"))
     }
 
+    @Test
+    fun `debug observers attached before scanning cannot see a scan fill`() {
+        val input = SensitiveEditText(cardNumberElement.context)
+        val watcher = mockk<android.text.TextWatcher>(relaxed = true)
+        input.addTextChangedListener(watcher)
+        input.protectScanInput()
+        input.setText("4242424242424242")
+        verify(exactly = 0) { watcher.onTextChanged(any(), any(), any(), any()) }
+    }
+
     @Before
     fun setUp() {
         val activity = Robolectric.buildActivity(Activity::class.java).get()

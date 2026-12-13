@@ -29,6 +29,11 @@ class CardScanner(
     private val cvc: CardVerificationCodeElement,
     private val report: (ScanStatus, List<String>) -> Unit
 ) {
+    // Two forms in one activity must not race to restore its secure flag.
+    private companion object {
+        val activeHosts = java.util.WeakHashMap<FragmentActivity, Boolean>()
+    }
+
     private val fields = listOf(number, expiry, cvc)
     private var current: Session? = null
 
@@ -38,6 +43,7 @@ class CardScanner(
         }
     }
 
+    @androidx.annotation.MainThread
     fun start(synthetic: Boolean = false, previewIn: ViewGroup? = null) {
         if (current != null || fields.any { !it.isEditable }) return
         if (previewIn != null && (!previewIn.isAttachedToWindow || previewIn.width <= 64)) {
@@ -54,7 +60,12 @@ class CardScanner(
             report(ScanStatus.UNAVAILABLE, emptyList())
             return
         }
+        if (activeHosts.containsKey(host)) {
+            report(ScanStatus.UNAVAILABLE, emptyList())
+            return
+        }
         val session = Session(previewIn)
+        activeHosts[host] = true
         current = session
         session.open(fixture)
     }
@@ -256,6 +267,7 @@ class CardScanner(
             provider?.unbind(analysis, preview)
             if (container == null) dialog.dismiss() else container.removeView(root)
             if (securedHost && !committed) host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            activeHosts.remove(host)
             executor.execute { reader?.close(); reader = null }
             executor.shutdown()
             report(status, names)
