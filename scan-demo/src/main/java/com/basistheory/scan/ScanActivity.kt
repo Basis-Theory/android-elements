@@ -56,8 +56,17 @@ class ScanActivity : AppCompatActivity() {
             form.addView(field, -1, (64 * dp).toInt())
         }
         val status = label("Synthetic cards only. Cover the security code before opening the camera.", 16f)
+        status.accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
         scanner = CardScanner(this, number, expiry, cvc) { result, fields ->
-            status.text = "Scan result • " + result.name.lowercase() + "\n" + fields.joinToString()
+            status.text = when (result) {
+                ScanStatus.FILLED -> if ("expiry" in fields) "Number and expiry filled. Enter the test CVC."
+                    else "Number filled. Enter the expiry and test CVC."
+                ScanStatus.CANCELLED -> "Scan cancelled. You can type the details."
+                ScanStatus.DENIED -> "Allow camera access in Settings or enter the test card manually."
+                ScanStatus.UNAVAILABLE -> "Camera unavailable. Enter the test card manually."
+                ScanStatus.TIMED_OUT -> "Scan timed out. Try again with better lighting or type the test card."
+                ScanStatus.FAILED -> "Could not read this test card. Try again or type the details."
+            }
         }
         button("Scan card") {
             if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanner.start()

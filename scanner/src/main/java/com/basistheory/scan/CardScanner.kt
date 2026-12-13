@@ -19,7 +19,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.basistheory.elements.view.*
 import java.util.concurrent.Executors
 
-enum class ScanStatus { FILLED, CANCELLED, DENIED, UNAVAILABLE, FAILED }
+enum class ScanStatus { FILLED, CANCELLED, DENIED, UNAVAILABLE, FAILED, TIMED_OUT }
 
 /** One instance per form. Construct before the first edit. */
 class CardScanner(
@@ -81,7 +81,11 @@ class CardScanner(
             label("Scan test card", 28f)
             label(if (fixture) "Synthetic frames • On-device OCR" else "Line up the digits. Cover the security code.", 17f)
             val box = FrameLayout(host)
-            root.addView(box, -1, (host.resources.displayMetrics.widthPixels - 64) * 9 / 16)
+            val metrics = host.resources.displayMetrics
+            val width = minOf(metrics.widthPixels - 64, (metrics.heightPixels * 0.48f * 16 / 9).toInt())
+            root.addView(box, LinearLayout.LayoutParams(width, width * 9 / 16).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
             val action = Button(host)
             root.addView(action)
             dialog.setContentView(root)
@@ -92,7 +96,7 @@ class CardScanner(
                 action.setOnClickListener { finish(ScanStatus.CANCELLED) }
                 if (fixture) replay(box) else bind(box)
                 box.addView(Guide(host))
-                main.postDelayed({ finish(ScanStatus.FAILED) }, 30000)
+                main.postDelayed({ finish(ScanStatus.TIMED_OUT) }, 20000)
             }
             if (fields.any { !it.isEmpty }) {
                 action.text = "Replace card and clear security code?"
@@ -108,6 +112,10 @@ class CardScanner(
                 if (current !== this) return@addListener
                 try {
                     val camera = future.get()
+                    surface.display?.rotation?.let {
+                        preview.targetRotation = it
+                        analysis.targetRotation = it
+                    }
                     provider = camera
                     preview.setSurfaceProvider(surface.surfaceProvider)
                     analysis.setAnalyzer(executor) { image ->
