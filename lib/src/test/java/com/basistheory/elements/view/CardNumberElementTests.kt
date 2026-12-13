@@ -31,6 +31,7 @@ class CardNumberElementTests {
     private lateinit var cardNumberElement: CardNumberElement
 
     @Test
+    @Config(sdk = [29, 33])
     fun `scan fields suppress digit metadata, state saving and copy`() {
         val mirror = CardNumberElement(cardNumberElement.context)
         mirror.setValueRef(cardNumberElement)

@@ -29,6 +29,6 @@ Native code shares a process with the app. No OCR result or pixels are passed to
 
 ## Isolation review
 
-Live scanning enables FLAG_SECURE on the activity. If the session ends before writing any fields, the scanner restores the original flag. After a confirmed fill, protection persists for the activity lifetime. Scanner fields disable view-state persistence, OS autofill and content capture, clipboard copy, mirroring, digit metadata and BIN lookup. These protections apply to subsequent edits in those field instances too. Clear the fields on backgrounding and after use. The demo does this on stop.
+Live scanning enables FLAG_SECURE on the activity. If the session ends before writing any fields, the scanner restores the original flag. After a confirmed fill, protection persists for the activity lifetime. Scanner fields disable view-state persistence, OS autofill and, on Android 11 or newer, content capture, clipboard copy, mirroring, digit metadata and BIN lookup. These protections apply to subsequent edits in those field instances too. Clear the fields on backgrounding and after use. The demo does this on stop.
 
 The host still owns the Android process. App code can inspect or modify its own UI, camera and memory. SDK controls and event filtering cannot guarantee isolation from an untrusted app. Use a separately controlled payment surface if this is required.
