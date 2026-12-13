@@ -56,6 +56,21 @@ open class TextElement @JvmOverloads constructor(
     private var _isEmpty: Boolean = true
     private var _inputType: InputType = InputType.TEXT
     private var _getValueType: ElementValueType = ElementValueType.STRING
+    internal var scanProtected = false
+        private set
+
+    /** Scanner opt-in is sticky for the lifetime of the field, including subsequent edits. */
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+    fun protectScanInput() {
+        scanProtected = true
+        enableCopy = false
+        isSaveEnabled = false
+        _editText.isSaveEnabled = false
+        _editText.protectScanInput()
+        if (Build.VERSION.SDK_INT >= 26) importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        if (Build.VERSION.SDK_INT >= 29) importantForContentCapture = IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+    }
+
     private var _enableCopy: Boolean = false
     private var copyIcon = ResourcesCompat.getDrawable(resources, R.drawable.copy, null)
     private var checkIcon = ResourcesCompat.getDrawable(resources, R.drawable.check, null)
@@ -155,7 +170,7 @@ open class TextElement @JvmOverloads constructor(
 
     fun setValueRef(element: TextElement) {
         element.addChangeEventListener {
-            setText(element.getText())
+            setText(if (element.scanProtected) "" else element.getText())
             _editText.requestLayout()
         }
     }
@@ -273,6 +288,7 @@ open class TextElement @JvmOverloads constructor(
     var enableCopy: Boolean = false
         set(value) {
             field = value
+            if (scanProtected && value) { field = false; return }
             if (value && !_enableCopy) {
                 _enableCopy = true
                 setupCopy()
@@ -319,6 +335,7 @@ open class TextElement @JvmOverloads constructor(
     }
 
     override fun onSaveInstanceState(): Parcelable {
+        if (scanProtected) return bundleOf(STATE_SUPER to super.onSaveInstanceState())
         return bundleOf(
             STATE_SUPER to super.onSaveInstanceState(),
             STATE_INPUT to _editText.onSaveInstanceState()
@@ -327,7 +344,7 @@ open class TextElement @JvmOverloads constructor(
 
     override fun onRestoreInstanceState(state: Parcelable) {
         if (state is Bundle) {
-            _editText.onRestoreInstanceState(state.getParcelable(STATE_INPUT))
+            if (!scanProtected && state.containsKey(STATE_INPUT)) _editText.onRestoreInstanceState(state.getParcelable(STATE_INPUT))
             super.onRestoreInstanceState(state.getParcelable(STATE_SUPER))
         } else {
             super.onRestoreInstanceState(state)
@@ -466,6 +483,7 @@ open class TextElement @JvmOverloads constructor(
     }
 
     private fun copyTextToClipboard() {
+        if (scanProtected) return
         // copy to clipboard
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip: ClipData = ClipData.newPlainText("Value", getText())

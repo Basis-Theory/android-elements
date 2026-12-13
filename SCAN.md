@@ -26,3 +26,9 @@ Omit previewIn for an SDK dialog. For an inline scanner use an attached, measure
 The optional module bundles the hash-checked PaddleOCR PP-OCRv5 mobile detector and PP-OCRv6 tiny recognizer (Apache-2.0) through ONNX Runtime (MIT). Review distribution notices and binary compatibility before shipping. The first scan loads both models locally. CameraX drops late frames. The detector locates text in the visible landscape crop and deskews lines. CardBrandEnricher, Luhn and brand-specific code length gate candidates. Adjacent number rows, dates beside labels and flipping the card are supported. Agreement requires two reads within 1.8 seconds per field. Allow up to 20 seconds for the number and 10 more for details. Confirmed fields may remain after partial capture. An edit interrupts recognition.
 
 Native code shares a process with the app. No OCR result or pixels are passed to the callback. Avoid capture, recording or logging in the host. The detector differs from the browser implementation. Glare, adjacent digits and multiple cards can produce wrong matches. Emulated tests do not prove physical camera quality.
+
+## Isolation review
+
+Live scanning enables FLAG_SECURE on the activity. If the session ends before writing any fields, the scanner restores the original flag. After a confirmed fill, protection persists for the activity lifetime. Scanner fields disable view-state persistence, OS autofill and content capture, clipboard copy, mirroring, digit metadata and BIN lookup. These protections apply to subsequent edits in those field instances too. Clear the fields on backgrounding and after use. The demo does this on stop.
+
+The host still owns the Android process. App code can inspect or modify its own UI, camera and memory. SDK controls and event filtering cannot guarantee isolation from an untrusted app. Use a separately controlled payment surface if this is required.

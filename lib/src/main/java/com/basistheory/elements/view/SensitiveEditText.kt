@@ -16,8 +16,21 @@ internal class SensitiveEditText(
         internal set
 
 
+    private var scanProtected = false
+
+    fun protectScanInput() {
+        scanProtected = true
+        isLongClickable = false
+        imeOptions = imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+    }
+
+    override fun onTextContextMenuItem(id: Int): Boolean {
+        if (scanProtected && id != android.R.id.paste && id != android.R.id.pasteAsPlainText) return false
+        return super.onTextContextMenuItem(id)
+    }
+
     override fun addTextChangedListener(watcher: TextWatcher?) {
-        if (allowTextAccess || BuildConfig.DEBUG) {
+        if (allowTextAccess || (BuildConfig.DEBUG && !scanProtected)) {
             super.addTextChangedListener(watcher)
         }
     }
@@ -35,7 +48,7 @@ internal class SensitiveEditText(
         } catch (_: Exception) { }
 
         val text = super.getText()
-        return if (allowTextAccess || text.isNullOrBlank() || isInternalInvocation || BuildConfig.DEBUG) {
+        return if (allowTextAccess || text.isNullOrBlank() || isInternalInvocation || (BuildConfig.DEBUG && !scanProtected)) {
             text
         } else {
             SpannableStringBuilder("*".repeat(text.length))

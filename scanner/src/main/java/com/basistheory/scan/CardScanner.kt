@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Lifecycle
 import com.basistheory.elements.view.*
 import java.util.concurrent.Executors
 
@@ -48,6 +49,11 @@ class CardScanner(
             report(ScanStatus.DENIED, emptyList())
             return
         }
+        if (!host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            fields.any { !it.isAttachedToWindow }) {
+            report(ScanStatus.UNAVAILABLE, emptyList())
+            return
+        }
         val session = Session(previewIn)
         current = session
         session.open(fixture)
@@ -55,6 +61,8 @@ class CardScanner(
 
     private inner class Session(val container: ViewGroup?) : DefaultLifecycleObserver {
         var writing = false
+        var securedHost = false
+        var committed = false
         var names = emptyList<String>()
         lateinit var root: LinearLayout
         lateinit var message: TextView
@@ -76,11 +84,16 @@ class CardScanner(
 
         fun open(fixture: Boolean) {
             host.lifecycle.addObserver(this)
-            if (!fixture && container == null) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (!fixture) {
+                if (container == null) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                if (host.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0) {
+                    host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    securedHost = true
+                }
+            }
             if (container != null) {
                 container.addOnAttachStateChangeListener(detach)
             }
-            report(ScanStatus.STARTING, emptyList())
             root = LinearLayout(host).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -109,6 +122,8 @@ class CardScanner(
                 dialog.setOnCancelListener { finish(ScanStatus.CANCELLED) }
                 dialog.show()
             } else container.addView(root)
+            report(ScanStatus.STARTING, emptyList())
+            if (current !== this) return
             fun capture() {
                 action.text = "Cancel and type"
                 action.setOnClickListener { finish(ScanStatus.CANCELLED) }
@@ -206,12 +221,22 @@ class CardScanner(
             if (names.isEmpty()) main.postDelayed({ finish(ScanStatus.TIMED_OUT) }, 10000)
             writing = true
             try {
-                number.setText(result.number)
+                if (names.isEmpty()) {
+                    committed = true
+                    fields.forEach { it.protectScanInput() }
+                    cvc.clear()
+                    expiry.clear()
+                    if (current !== this) return
+                    number.setText(result.number)
+                }
+                if (current !== this) return
                 expiry.setText(result.expiry.orEmpty())
+                if (current !== this) return
                 cvc.setText(result.code.orEmpty())
             } finally {
                 writing = false
             }
+            if (current !== this) return
             names = result.fields
             if (names.size == 3 && fields.all { it.isComplete }) {
                 finish(ScanStatus.FILLED)
@@ -230,6 +255,7 @@ class CardScanner(
             analysis.clearAnalyzer()
             provider?.unbind(analysis, preview)
             if (container == null) dialog.dismiss() else container.removeView(root)
+            if (securedHost && !committed) host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             executor.execute { reader?.close(); reader = null }
             executor.shutdown()
             report(status, names)

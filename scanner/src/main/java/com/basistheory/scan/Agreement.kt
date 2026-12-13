@@ -38,6 +38,7 @@ internal class Agreement {
             if (a.length in 4..12 && b.length in 4..12 && valid(a + b)) candidates.add(a + b)
         }
         if (candidates.size > 1) return null
+        if (candidates.isEmpty() && numeric.any { it.length >= 12 && it.all(Char::isDigit) }) return null
         val pan = candidates.singleOrNull() ?: confirmed?.number ?: return null
         check(confirmed == null || confirmed?.number == pan)
         val same = pan == prior && now - priorTime <= 1800
