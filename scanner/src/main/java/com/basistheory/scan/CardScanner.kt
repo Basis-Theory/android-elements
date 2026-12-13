@@ -252,7 +252,7 @@ class CardScanner(
             if (names.size == 3 && fields.all { it.isComplete }) {
                 finish(ScanStatus.FILLED)
             } else {
-                message.text = if (result.expiry == null) "Show the expiry. Flip the same card if needed." else "Show the security code."
+                message.text = if (result.expiry == null) "Show the number and expiry together." else "Show the number and security code together."
                 report(ScanStatus.PROGRESS, names)
             }
         }

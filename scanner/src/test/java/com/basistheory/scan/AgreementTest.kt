@@ -35,7 +35,7 @@ class AgreementTest {
         }
     }
 
-    @Test fun wrappedAndTwoSided() {
+    @Test fun wrappedRequiresMatchingNumber() {
         val gate = Agreement()
         val front = listOf("4000 0000", "0000 0002")
         assertNull(gate.observe(front, 0))
@@ -43,12 +43,18 @@ class AgreementTest {
         assertEquals(listOf("number"), gate.observe(front, 2500)?.fields)
         val back = listOf("THRU08/34 123")
         assertNull(gate.observe(back, 3000))
-        val result = gate.observe(back, 3500)
+        assertNull(gate.observe(back, 3500))
+        assertNull(gate.observe(front + back, 4000))
+        val result = gate.observe(front + back, 4500)
         assertEquals("0834", result?.expiry)
         assertEquals("123", result?.code)
     }
 
     @Test fun codeLengthsAndAmbiguity() {
+        val labeled = listOf(visa, "CVV 424")
+        val labeledGate = Agreement()
+        labeledGate.observe(labeled)
+        assertEquals("424", labeledGate.observe(labeled)?.code)
         val amex = listOf("378282246310005", "CID 1234")
         val gate = Agreement()
         gate.observe(amex)
