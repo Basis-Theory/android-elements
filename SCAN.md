@@ -1,10 +1,6 @@
-# Optional synthetic card scanner
+# CameraX card scanning review
 
-The scanner and demo target API 26 or newer. The core library stays at API 21. This is a review build only. Use synthetic artwork and test numbers. Do not point the camera at real cards.
-
-## Run
-
-Use JDK 17 and Android SDK 35. Set sdk.dir in local.properties as described in the repository guide.
+The optional scanner and sample target API 26 or later. The core library stays at API 21. Use JDK 17 and Android SDK 35. Set sdk.dir in local.properties and run from the repository root.
 
 ```sh
 bash scanner/prepare.sh
@@ -12,16 +8,21 @@ bash scanner/prepare.sh
 adb shell am start -n com.basistheory.scan.demo/com.basistheory.scan.ScanActivity
 ```
 
-Tap **Try synthetic frames** in Debug to exercise the bundled model on shifted, rendered images without granting camera access. Tap **Scan card** on a phone for the CameraX path. Align one number row and the date with the green guides. Cover any security code first. Try airplane mode, cancel, Back, a denied camera and replacing a populated card. Type the missing details. For optional tokenization build locally with the scanPublicKey Gradle property set to a public sandbox key with token creation permission. Do not distribute a configured build.
+Select **Try synthetic frames** for offline replay or **Scan card** on a phone for CameraX. Use synthetic test artwork for review. The sample has no Internet permission or payment submission. It disables BIN lookup, prevents screenshots for camera use and clears after 30 seconds or when stopped. For the embedded view, append --ez inlineScan true to the launch command. Debug-only --ez replayOnly true starts synthetic input without the camera button. That mode permits recording the generated fixture for review.
 
-## Data flow and limitations
+## Integration
 
-CameraX keeps the latest image. A single executor rotates frames, extracts two crops and runs ONNX Runtime Android 1.22.0 (MIT) against the bundled [PP-OCRv6 Tiny recognizer](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx/tree/2612ab37152ae0a677521bae4e1e3d4fb4cf7c30) (Apache-2.0). The preparation script and runtime verify the model digest. Review distribution notices and native dependencies before packaging for external use.
+Add the scanner module alongside lib. Delegate the runtime CAMERA permission request to the activity. Create one scanner per form before editing. Start it from a user action on the main thread.
 
-Only three synthetic numbers are eligible. Two successive agreeing reads and a Luhn check are required. The date must also agree or remain blank. The scanner writes through existing Elements and returns status and field names. The camera dialog uses FLAG_SECURE. The synthetic debug preview permits recording. The demo disables BIN lookup and field state saving. No automatic submission, gallery, CVC extraction or image endpoint.
+```kotlin
+val scanner = CardScanner(this, number, expiry, cvc) { status, fields ->
+    updateScanStatus(status, fields)
+}
+scanner.start(previewIn = cameraSlot)
+```
 
-The host shares the process. Verify replay exclusions, app snapshots, dependency telemetry, native page alignment and camera behavior on target devices. Crops cannot protect content already in the sensor buffer or establish that two adjacent rows belong to the same card. Review field event ordering and cancellation on physical hardware before considering any pilot.
+Omit previewIn for an SDK dialog. For an inline scanner use an attached, measured ViewGroup with space for a landscape preview and controls. Secure the hosting activity window with FLAG_SECURE. The session stops on detach or pause. Back and Cancel stop the dialog. The callback emits STARTING, SCANNING, PROGRESS and a terminal FILLED, CANCELLED, DENIED, UNAVAILABLE, TIMED_OUT or FAILED status. Only field names (number, expiry, cvc) accompany it. Use regular Elements change listeners for validity. Require user review before submission.
 
-## Virtual rear camera test
+The optional module bundles the hash-checked PaddleOCR PP-OCRv5 mobile detector and PP-OCRv6 tiny recognizer (Apache-2.0) through ONNX Runtime (MIT). Review distribution notices and binary compatibility before shipping. The first scan loads both models locally. CameraX drops late frames. The detector locates text in the visible landscape crop and deskews lines. CardBrandEnricher, Luhn and brand-specific code length gate candidates. Adjacent number rows, dates beside labels and flipping the card are supported. Agreement requires two reads within 1.8 seconds per field. Allow up to 20 seconds for the number and 10 more for details. Confirmed fields may remain after partial capture. An edit interrupts recognition.
 
-For a portrait Pixel 6 AVD (API 34, default arm64 image), start the emulator from the repository root with `emulator -avd YOUR_AVD -no-snapshot -camera-back imagefile:"$PWD/scanner/test-camera.png"`. This padded synthetic PNG accounts for the emulator cropping the image. Other AVDs may need different alignment. Enable airplane mode, grant permission and tap Scan card. This exercises CameraX, ImageAnalysis, rotation, OCR and normal field updates. The camera surface should be hidden in recordings. The development video used a local debug build permitting recording of this synthetic input only. That change is excluded from this branch.
+Native code shares a process with the app. No OCR result or pixels are passed to the callback. Avoid capture, recording or logging in the host. The detector differs from the browser implementation. Glare, adjacent digits and multiple cards can produce wrong matches. Emulated tests do not prove physical camera quality.

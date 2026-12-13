@@ -9,7 +9,6 @@ android {
     defaultConfig {
         minSdk = 26
         targetSdk = 35
-        buildConfigField("String", "PUBLIC_KEY", "\"${providers.gradleProperty("scanPublicKey").orNull.orEmpty()}\"")
     }
     buildFeatures { buildConfig = true }
     compileOptions {
