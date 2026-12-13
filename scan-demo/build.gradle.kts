@@ -1,0 +1,29 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+}
+
+android {
+    namespace = "com.basistheory.scan.demo"
+    compileSdk = 35
+    defaultConfig {
+        minSdk = 26
+        targetSdk = 35
+        buildConfigField("String", "PUBLIC_KEY", "\"${providers.gradleProperty("scanPublicKey").orNull.orEmpty()}\"")
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        isCoreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
+    implementation(project(":lib"))
+    implementation(libs.androidx.appcompat)
+    implementation(project(":scanner"))
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+}
