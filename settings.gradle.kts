@@ -20,4 +20,4 @@ include(":example")
 include(":lib")
 include(":compose-example")
 
-include(":scanner")
+include(":scanner", ":scan-demo")
