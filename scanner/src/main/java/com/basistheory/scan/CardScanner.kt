@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.*
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.*
 import android.widget.*
 import androidx.camera.core.*
@@ -19,7 +20,7 @@ import androidx.lifecycle.Lifecycle
 import com.basistheory.elements.view.*
 import java.util.concurrent.Executors
 
-enum class ScanStatus { STARTING, SCANNING, PROGRESS, FILLED, CANCELLED, DENIED, UNAVAILABLE, FAILED, TIMED_OUT }
+enum class ScanStatus { STARTING, SCANNING, PROGRESS, FILLED, PARTIAL, CANCELLED, DENIED, UNAVAILABLE, FAILED, TIMED_OUT }
 
 /** One instance per form. Construct before the first edit. */
 class CardScanner(
@@ -44,7 +45,11 @@ class CardScanner(
     }
 
     @androidx.annotation.MainThread
-    fun start(synthetic: Boolean = false, previewIn: ViewGroup? = null) {
+    fun start(
+        synthetic: Boolean = false,
+        previewIn: ViewGroup? = null,
+        syntheticFields: Set<String> = setOf("number", "expiry", "cvc"),
+    ) {
         if (current != null || fields.any { !it.isEditable }) return
         if (previewIn != null && (!previewIn.isAttachedToWindow || previewIn.width <= 64)) {
             report(ScanStatus.UNAVAILABLE, emptyList())
@@ -64,13 +69,13 @@ class CardScanner(
             report(ScanStatus.UNAVAILABLE, emptyList())
             return
         }
-        val session = Session(previewIn)
+        val session = Session(previewIn, syntheticFields)
         activeHosts[host] = true
         current = session
         session.open(fixture)
     }
 
-    private inner class Session(val container: ViewGroup?) : DefaultLifecycleObserver {
+    private inner class Session(val container: ViewGroup?, val syntheticFields: Set<String>) : DefaultLifecycleObserver {
         var writing = false
         var securedHost = false
         var committed = false
@@ -85,6 +90,20 @@ class CardScanner(
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
         var provider: ProcessCameraProvider? = null
         var reader: Reader? = null
+        val deadline = ScanDeadline()
+        val check: Runnable = Runnable { deadline.due(SystemClock.uptimeMillis())?.let { finish(it) } ?: arm() }
+
+        fun arm() {
+            main.removeCallbacks(check)
+            main.postAtTime(check, deadline.nextCheck())
+        }
+
+        val orientation = object : OrientationEventListener(host) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees == ORIENTATION_UNKNOWN) return
+                analysis.targetRotation = analysisRotation(degrees)
+            }
+        }
 
         private val detach = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit
@@ -140,7 +159,8 @@ class CardScanner(
                 action.setOnClickListener { finish(ScanStatus.CANCELLED) }
                 if (fixture) replay(box) else bind(box)
                 report(ScanStatus.SCANNING, emptyList())
-                main.postDelayed({ if (names.isEmpty()) finish(ScanStatus.TIMED_OUT) }, 20000)
+                deadline.start(SystemClock.uptimeMillis())
+                arm()
             }
             if (fields.any { !it.isEmpty }) {
                 action.text = "Replace card and clear security code?"
@@ -176,6 +196,7 @@ class CardScanner(
                         }
                     }
                     camera.bindToLifecycle(host, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                    orientation.enable()
                 } catch (_: Exception) {
                     finish(ScanStatus.UNAVAILABLE)
                 }
@@ -200,12 +221,16 @@ class CardScanner(
                         canvas.drawText(text, x + index, y, paint)
                     }
                     draw("TEST CARD", 96f, 94f, 30f)
-                    draw("4000 0000", 96f, 188f, 52f)
-                    draw("0000 0002", 96f, 256f, 52f)
-                    draw("VALID", 96f, 302f, 18f)
-                    draw("THRU", 96f, 324f, 18f)
-                    draw("08/34", 156f, 320f, 36f)
-                    draw("123", 474f, 320f, 36f)
+                    if ("number" in syntheticFields) {
+                        draw("4000 0000", 96f, 188f, 52f)
+                        draw("0000 0002", 96f, 256f, 52f)
+                    }
+                    if ("expiry" in syntheticFields) {
+                        draw("VALID", 96f, 302f, 18f)
+                        draw("THRU", 96f, 324f, 18f)
+                        draw("08/34", 156f, 320f, 36f)
+                    }
+                    if ("cvc" in syntheticFields) draw("123", 474f, 320f, 36f)
                     draw("REWARDS  XY987654", 96f, 374f, 24f)
                     image.setImageBitmap(frame)
                     val copy = frame.copy(Bitmap.Config.ARGB_8888, false)
@@ -229,7 +254,6 @@ class CardScanner(
         fun applyReading(result: Reading) {
             if (current !== this) return
             if (fields.any { !it.isEditable || !it.isAttachedToWindow }) return finish(ScanStatus.CANCELLED)
-            if (names.isEmpty()) main.postDelayed({ finish(ScanStatus.TIMED_OUT) }, 10000)
             writing = true
             try {
                 if (names.isEmpty()) {
@@ -249,12 +273,11 @@ class CardScanner(
             }
             if (current !== this) return
             names = result.fields
-            if (names.size == 3 && fields.all { it.isComplete }) {
-                finish(ScanStatus.FILLED)
-            } else {
-                message.text = if (result.expiry == null) "Show the number and expiry together." else "Show the number and security code together."
-                report(ScanStatus.PROGRESS, names)
-            }
+            val complete = names.size == 3 && fields.all { it.isComplete }
+            deadline.read(names, complete, SystemClock.uptimeMillis())?.let { return finish(it) }
+            message.text = if (result.expiry == null) "Show the number and expiry together." else "Show the number and security code together."
+            arm()
+            report(ScanStatus.PROGRESS, names)
         }
 
         fun finish(status: ScanStatus) {
@@ -263,6 +286,7 @@ class CardScanner(
             host.lifecycle.removeObserver(this)
             container?.removeOnAttachStateChangeListener(detach)
             main.removeCallbacksAndMessages(null)
+            orientation.disable()
             analysis.clearAnalyzer()
             provider?.unbind(analysis, preview)
             if (container == null) dialog.dismiss() else container.removeView(root)

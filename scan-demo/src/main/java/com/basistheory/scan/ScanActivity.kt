@@ -27,6 +27,13 @@ class ScanActivity : AppCompatActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val replayOnly = BuildConfig.DEBUG && intent.getBooleanExtra("replayOnly", false)
+        val syntheticFields = when (intent.getStringExtra("scanFixture")) {
+            "no-cvv" -> setOf("number", "expiry")
+            "no-expiry" -> setOf("number", "cvc")
+            "number-only" -> setOf("number")
+            "no-number" -> setOf("expiry", "cvc")
+            else -> setOf("number", "expiry", "cvc")
+        }
         if (!replayOnly) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val dp = resources.displayMetrics.density
         val form = LinearLayout(this).apply {
@@ -61,6 +68,7 @@ class ScanActivity : AppCompatActivity() {
         }
         val status = label("On-device scan. Review your fields and clear when finished.", 16f)
         status.accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+        status.tag = "scanStatus"
         val clear = Runnable {
             listOf(number, expiry, cvc).forEach { it.clear() }
             status.text = "Cleared."
@@ -76,6 +84,12 @@ class ScanActivity : AppCompatActivity() {
                 ScanStatus.SCANNING -> "Looking for the number…"
                 ScanStatus.PROGRESS -> "Captured " + fields.joinToString() + ". Show remaining details."
                 ScanStatus.FILLED -> "Scan complete. Review the details."
+                ScanStatus.PARTIAL -> {
+                    val labels = mapOf("number" to "number", "expiry" to "expiry date", "cvc" to "security code")
+                    val missing = labels.keys.filterNot { it in fields }.map { labels.getValue(it) }
+                    "Captured " + fields.joinToString(" and ") { labels.getValue(it) } + ". " +
+                        if (missing.isEmpty()) "Review the details." else "Enter the " + missing.joinToString(" and ") + "."
+                }
                 ScanStatus.CANCELLED -> "Scan cancelled. You can type the details."
                 ScanStatus.DENIED -> "Allow camera access in Settings or enter the card manually."
                 ScanStatus.UNAVAILABLE -> "Camera unavailable. Enter the card manually."
@@ -87,12 +101,12 @@ class ScanActivity : AppCompatActivity() {
             if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanner.start(previewIn = previewSlot)
             else permission.launch(Manifest.permission.CAMERA)
         }
-        if (BuildConfig.DEBUG) button("Try synthetic frames") { scanner.start(synthetic = true, previewIn = previewSlot) }
+        if (BuildConfig.DEBUG) button("Try synthetic frames") { scanner.start(synthetic = true, previewIn = previewSlot, syntheticFields = syntheticFields) }
         button("Clear") { status.removeCallbacks(clear); clear.run() }
         if (intent.getBooleanExtra("inlineScan", false)) {
             previewSlot = FrameLayout(this).also { form.addView(it, -1, (300 * dp).toInt()) }
         }
-        if (replayOnly) form.postDelayed({ scanner.start(synthetic = true, previewIn = previewSlot) }, 1800)
+        if (replayOnly) form.postDelayed({ scanner.start(synthetic = true, previewIn = previewSlot, syntheticFields = syntheticFields) }, 1800)
         setContentView(ScrollView(this).apply { addView(form) })
     }
 }
