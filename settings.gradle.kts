@@ -19,3 +19,5 @@ rootProject.name = "android-elements"
 include(":example")
 include(":lib")
 include(":compose-example")
+
+include(":scanner", ":scan-demo")

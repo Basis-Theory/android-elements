@@ -1,0 +1,19 @@
+Basis Theory Android Elements card scanner - third-party notices
+
+This module bundles the following third-party components.
+
+PaddleOCR PP-OCRv5 mobile text detector (ONNX)
+  Copyright (c) PaddlePaddle Authors
+  Source: https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx
+  License: Apache License 2.0, see PaddleOCR-LICENSE.txt
+
+PaddleOCR PP-OCRv6 tiny text recognizer (ONNX)
+  Copyright (c) PaddlePaddle Authors
+  Source: https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx
+  License: Apache License 2.0, see PaddleOCR-LICENSE.txt
+
+ONNX Runtime 1.22.0 (com.microsoft.onnxruntime:onnxruntime-android)
+  Copyright (c) Microsoft Corporation
+  Source: https://github.com/microsoft/onnxruntime
+  License: MIT License, see onnxruntime-LICENSE.txt
+  Third-party notices: see onnxruntime-ThirdPartyNotices.txt
