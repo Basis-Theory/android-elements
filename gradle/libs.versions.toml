@@ -30,7 +30,14 @@ threetenbp = "1.6.8"
 jose_jwt = "10.2"
 cryptotink = "1.17.0"
 
+cameraX = "1.4.2"
+ort = "1.22.0"
+
 [libraries]
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "cameraX" }
+camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "cameraX" }
+camera-view = { module = "androidx.camera:camera-view", version.ref = "cameraX" }
+onnx-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "ort" }
 android-gif-drawable = { module = "pl.droidsonroids.gif:android-gif-drawable", version.ref = "androidGifDrawable" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
