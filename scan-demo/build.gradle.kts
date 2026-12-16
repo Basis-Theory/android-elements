@@ -9,6 +9,7 @@ android {
     defaultConfig {
         minSdk = 26
         targetSdk = 35
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { buildConfig = true }
     compileOptions {
@@ -25,4 +26,6 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(project(":scanner"))
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.espresso.core)
 }

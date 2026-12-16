@@ -1,0 +1,81 @@
+package com.basistheory.scan
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CardReadingTest {
+    private fun read(vararg lines: String): Reading? {
+        val gate = Agreement()
+        gate.observe(lines.toList(), 0)
+        return gate.observe(lines.toList(), 500)
+    }
+
+    @Test fun readsAllFields() {
+        val result = read("4242 4242 4242 4242", "VALID THRU", "12/32", "CVV", "123")
+        assertEquals("4242424242424242", result?.number)
+        assertEquals("1232", result?.expiry)
+        assertEquals("123", result?.code)
+        assertEquals(listOf("number", "expiry", "cvc"), result?.fields)
+    }
+
+    @Test fun ignoresDetailsWithoutNumber() {
+        assertNull(read("VALID THRU", "12/32", "CVV", "123"))
+    }
+
+    @Test fun readsNineteenDigitVisa() {
+        assertEquals("4242424242424242428", read("4242 4242 4242 4242 428")?.number)
+    }
+
+    @Test fun rejectsLengthInvalidForBrand() {
+        assertNull(read("4242 4242 4242 4242 6"))
+    }
+
+    @Test fun readsAmexFourDigitCode() {
+        val result = read("3782 822463 10005", "CID", "1234", "09/31")
+        assertEquals("378282246310005", result?.number)
+        assertEquals("0931", result?.expiry)
+        assertEquals("1234", result?.code)
+    }
+
+    @Test fun ignoresThreeDigitCodeOnAmex() {
+        val result = read("3782 822463 10005", "123")
+        assertEquals("378282246310005", result?.number)
+        assertNull(result?.code)
+    }
+
+    @Test fun joinsWrappedNumber() {
+        assertEquals("5555555555554444", read("5555 5555", "5555 4444")?.number)
+    }
+
+    @Test fun skipsPastDateAndReadsFourDigitYear() {
+        val result = read("6011 1111 1111 1117", "VALID FROM", "01/24", "EXP", "11/2030")
+        assertEquals("1130", result?.expiry)
+    }
+
+    @Test fun takesSingleUnlabeledStrayAsCode() {
+        assertEquals("781", read("4242 4242 4242 4242", "12/32", "781")?.code)
+    }
+
+    @Test fun leavesCodeEmptyWhenTwoCandidates() {
+        val result = read("4242 4242 4242 4242", "12/32", "781", "359")
+        assertEquals("1232", result?.expiry)
+        assertNull(result?.code)
+    }
+
+    @Test fun readsNothingWithTwoCards() {
+        assertNull(read("4242 4242 4242 4242", "5555 5555 5555 4444", "12/32"))
+    }
+
+    @Test fun reportsNumberOnly() {
+        assertEquals(listOf("number"), read("4242 4242 4242 4242")?.fields)
+    }
+
+    @Test fun reportsNumberAndCodeWithoutExpiry() {
+        assertEquals(listOf("number", "cvc"), read("4242 4242 4242 4242", "CVV", "123")?.fields)
+    }
+
+    @Test fun reportsNumberAndExpiryWithoutCode() {
+        assertEquals(listOf("number", "expiry"), read("4242 4242 4242 4242", "VALID THRU", "12/32")?.fields)
+    }
+}
