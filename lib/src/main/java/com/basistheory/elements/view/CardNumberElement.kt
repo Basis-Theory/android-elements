@@ -97,12 +97,12 @@ class CardNumberElement @JvmOverloads constructor(
 
         cardMetadata = CardMetadata(
             cardBrandDetails?.brand,
-            cardDigits?.take(cardDigits.binLength()).takeIf { isMaskSatisfied },
-            cardDigits?.takeLast(4).takeIf { isMaskSatisfied },
+            cardDigits?.take(cardDigits.binLength()).takeIf { !scanProtected && isMaskSatisfied },
+            cardDigits?.takeLast(4).takeIf { !scanProtected && isMaskSatisfied },
         )
         cvcMask = cardBrandDetails?.cvcMask
 
-        if (bin != null && bin.length == 6 && (binLookup || !coBadgedSupport.isNullOrEmpty())) {
+        if (!scanProtected && bin != null && bin.length == 6 && (binLookup || !coBadgedSupport.isNullOrEmpty())) {
             if (bin != lastFetchedBin) {
                 fetchBinDetails(bin)
             } else if (!coBadgedSupport.isNullOrEmpty()) {
@@ -148,6 +148,7 @@ class CardNumberElement @JvmOverloads constructor(
     }
 
     private fun updateBinDetails(binDetails: BinDetails) {
+        if (scanProtected) return
         this.rawBinDetails = binDetails
 
         if (!coBadgedSupport.isNullOrEmpty()) {
@@ -279,7 +280,7 @@ class CardNumberElement @JvmOverloads constructor(
             )
         }
 
-        if (value != null && isMaskSatisfied) {
+        if (!scanProtected && value != null && isMaskSatisfied) {
             eventDetails.add(
                 EventDetails(
                     EventDetails.CardBin,
@@ -295,7 +296,7 @@ class CardNumberElement @JvmOverloads constructor(
             )
         }
 
-        val filteredBinDetails = getFilteredBinDetails()
+        val filteredBinDetails = if (scanProtected) null else getFilteredBinDetails()
         this.binDetails = filteredBinDetails
 
         filteredBinDetails?.let {

@@ -30,6 +30,31 @@ import strikt.assertions.*
 class CardNumberElementTests {
     private lateinit var cardNumberElement: CardNumberElement
 
+    @Test
+    @Config(sdk = [29, 33])
+    fun `scan fields suppress digit metadata, state saving and copy`() {
+        val mirror = CardNumberElement(cardNumberElement.context)
+        mirror.setValueRef(cardNumberElement)
+        cardNumberElement.protectScanInput()
+        cardNumberElement.enableCopy = true
+        cardNumberElement.setText("4242424242424242")
+        expectThat(cardNumberElement.isSaveEnabled).isFalse()
+        expectThat(cardNumberElement.enableCopy).isFalse()
+        expectThat(mirror.isEmpty).isTrue()
+        expectThat(cardNumberElement.isComplete).isTrue()
+        org.junit.Assert.assertFalse(cardNumberElement.cardMetadata.toString().contains("4242"))
+    }
+
+    @Test
+    fun `debug observers attached before scanning cannot see a scan fill`() {
+        val input = SensitiveEditText(cardNumberElement.context)
+        val watcher = mockk<android.text.TextWatcher>(relaxed = true)
+        input.addTextChangedListener(watcher)
+        input.protectScanInput()
+        input.setText("4242424242424242")
+        verify(exactly = 0) { watcher.onTextChanged(any(), any(), any(), any()) }
+    }
+
     @Before
     fun setUp() {
         val activity = Robolectric.buildActivity(Activity::class.java).get()
