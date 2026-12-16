@@ -1,0 +1,89 @@
+name: Publish beta
+run-name: "Beta ${{ inputs.prerelease }} from ${{ github.ref_name }}"
+
+# Tags a prerelease such as 2.9.0-beta.1 on the branch the run is started on.
+# master is never changed. JitPack builds the tag on first request. The stable
+# release ignores prerelease tags when it derives the next version.
+
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Prerelease identifier, e.g. beta.1 makes 2.9.0-beta.1"
+        required: true
+        default: beta.1
+      bump:
+        description: "Part of the latest stable version to increase"
+        required: true
+        default: minor
+        type: choice
+        options: [minor, patch, major]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  beta:
+    name: Tag beta
+    runs-on: ubuntu-latest
+    environment: PROD
+    steps:
+      - name: Refuse master
+        if: github.ref_name == 'master'
+        run: |
+          echo "::error::betas are published from a branch other than master"
+          exit 1
+
+      - name: Mint semantic-release app token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          app-id: ${{ vars.SEMANTIC_RELEASE_APP_ID }}
+          private-key: ${{ secrets.SEMANTIC_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Name the beta
+        id: version
+        env:
+          PRERELEASE: ${{ inputs.prerelease }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          if ! [[ "$PRERELEASE" =~ ^[a-z]+\.[0-9]+$ ]]; then
+            echo "::error::'$PRERELEASE' is not a prerelease identifier (expected e.g. beta.1)"
+            exit 1
+          fi
+          BASE=$(git tag --list | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          IFS=. read -r MAJOR MINOR PATCH <<< "${BASE:-0.0.0}"
+          case "$BUMP" in
+            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+            patch) PATCH=$((PATCH + 1)) ;;
+          esac
+          VERSION="${MAJOR}.${MINOR}.${PATCH}-${PRERELEASE}"
+          if git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null; then
+            echo "::error::tag ${VERSION} already exists"
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Beta ${VERSION} from ${GITHUB_REF_NAME} at ${GITHUB_SHA} (latest stable ${BASE})"
+
+      - name: Commit the version and tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config --local user.email "platform@basistheory.com"
+          git config --local user.name "github-actions[bot]"
+          sed -i 's/\(val versionName = \)"[^"]*"/\1"'"${VERSION}"'"/g' lib/build.gradle.kts
+          git add lib/build.gradle.kts
+          git commit -m "chore(release): ${VERSION} [skip ci]"
+          git tag "${VERSION}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          git push origin "refs/tags/${VERSION}"
