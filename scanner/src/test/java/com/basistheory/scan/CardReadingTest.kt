@@ -136,6 +136,20 @@ class CardReadingTest {
         assertNull(readFrames(loose, loose, labeled, loose, loose)?.code)
     }
 
+    @Test fun labeledCodeSeenOnceBlocksALooseCodeConfirmedLater() {
+        val loose = listOf("4242424242424242", "12/32", "781")
+        val labeled = listOf("4242424242424242", "12/32", "CVV", "424", "781")
+        val result = readFrames(loose, labeled, loose, loose)
+        assertEquals("1232", result?.expiry)
+        assertNull(result?.code)
+    }
+
+    @Test fun looseCodeThatMatchesTheLabeledReadStillFills() {
+        val labeled = listOf("4242424242424242", "12/32", "CVV 737")
+        val loose = listOf("4242424242424242", "12/32", "737")
+        assertEquals("737", readFrames(labeled, loose, loose)?.code)
+    }
+
     @Test fun labeledExpirySeenOnceWithholdsALooseDateReadEarlier() {
         val loose = listOf("4242 4242 4242 4242", "11/31")
         assertNull(readFrames(loose, loose, listOf("4242 4242 4242 4242", "EXP 12/32"))?.expiry)
