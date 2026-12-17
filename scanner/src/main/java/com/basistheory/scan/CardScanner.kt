@@ -34,18 +34,45 @@ class CardScanner(
     private val cvc: CardVerificationCodeElement,
     private val report: (ScanStatus, List<String>) -> Unit
 ) {
-    // Two forms in one activity must not race to restore its secure flag.
+    // Forms in one activity share its window: the secure flag is cleared only when no scanner needs it,
+    // and never when the activity had set it.
     private companion object {
         val activeHosts = java.util.WeakHashMap<FragmentActivity, Boolean>()
+        val secureHolders = java.util.WeakHashMap<FragmentActivity, MutableSet<CardScanner>>()
     }
 
     private val fields = listOf(number, expiry, cvc)
     private var current: Session? = null
+    private var holdsSecure = false
+    private var showsScannedCard = false
     internal var frameSource: FrameSource? = null
 
     init {
         fields.forEach { field ->
-            field.addChangeEventListener { current?.takeUnless { it.writing }?.finish(ScanStatus.CANCELLED) }
+            field.addChangeEventListener {
+                current?.takeUnless { it.writing }?.finish(ScanStatus.CANCELLED)
+                if (current == null && fields.all { it.isEmpty }) showsScannedCard = false
+                updateSecure()
+            }
+            field.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = updateSecure()
+                override fun onViewDetachedFromWindow(v: View) = updateSecure(leaving = v)
+            })
+        }
+    }
+
+    private fun updateSecure(leaving: View? = null) {
+        val needed = current != null || (showsScannedCard && fields.any { it !== leaving && it.isAttachedToWindow })
+        val holders = secureHolders.getOrPut(host) { mutableSetOf() }
+        if (needed && !holdsSecure) {
+            if (holders.isEmpty() && host.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) return
+            if (holders.isEmpty()) host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            holders.add(this)
+            holdsSecure = true
+        } else if (!needed && holdsSecure) {
+            holders.remove(this)
+            holdsSecure = false
+            if (holders.isEmpty()) host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 
@@ -72,13 +99,12 @@ class CardScanner(
         val session = Session(previewIn)
         activeHosts[host] = true
         current = session
+        updateSecure()
         session.open(frameSource?.takeIf { BuildConfig.DEBUG })
     }
 
     private inner class Session(val container: ViewGroup?) : DefaultLifecycleObserver {
         var writing = false
-        var securedHost = false
-        var committed = false
         var names = emptyList<String>()
         lateinit var root: LinearLayout
         lateinit var message: TextView
@@ -115,10 +141,6 @@ class CardScanner(
         fun open(source: FrameSource?) {
             host.lifecycle.addObserver(this)
             if (container == null) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            if (host.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0) {
-                host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                securedHost = true
-            }
             root = LinearLayout(host).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -232,7 +254,7 @@ class CardScanner(
             writing = true
             try {
                 if (names.isEmpty()) {
-                    committed = true
+                    showsScannedCard = true
                     fields.forEach { it.protectScanInput() }
                     cvc.clear()
                     expiry.clear()
@@ -268,7 +290,7 @@ class CardScanner(
             analysis.clearAnalyzer()
             provider?.unbind(analysis, preview)
             if (container == null) dialog.dismiss() else container.removeView(root)
-            if (securedHost && !committed) host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            updateSecure()
             activeHosts.remove(host)
             executor.execute { reader?.close(); reader = null }
             executor.shutdown()

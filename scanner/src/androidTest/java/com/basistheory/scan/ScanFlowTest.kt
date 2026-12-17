@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.test.core.app.ActivityScenario
@@ -15,6 +16,7 @@ import com.basistheory.elements.view.CardExpirationDateElement
 import com.basistheory.elements.view.CardNumberElement
 import com.basistheory.elements.view.CardVerificationCodeElement
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -106,6 +108,100 @@ class ScanFlowTest {
             }
         }
         return outcome.get()
+    }
+
+    private inner class Form(activity: ScanTestActivity, parent: LinearLayout, source: FrameSource) {
+        val number = CardNumberElement(activity).apply { binLookup = false }
+        val expiry = CardExpirationDateElement(activity)
+        val cvc = CardVerificationCodeElement(activity).apply { cardNumberElement = number }
+        val fields = listOf(number, expiry, cvc)
+        val view = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            fields.forEach { addView(it, -1, 160) }
+        }
+        val done = CountDownLatch(1)
+        val status = AtomicReference<ScanStatus>()
+        val scanner = CardScanner(activity, number, expiry, cvc) { result, _ ->
+            if (result in ended) {
+                status.set(result)
+                done.countDown()
+            }
+        }.apply { frameSource = source }
+
+        init {
+            parent.addView(view)
+        }
+    }
+
+    private fun <T> ActivityScenario<ScanTestActivity>.on(action: (ScanTestActivity) -> T): T {
+        val result = AtomicReference<T>()
+        onActivity { result.set(action(it)) }
+        return result.get()
+    }
+
+    private fun ActivityScenario<ScanTestActivity>.root(): LinearLayout = on { activity ->
+        LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }.also { activity.setContentView(it) }
+    }
+
+    private fun ActivityScenario<ScanTestActivity>.scanInto(form: Form): ScanStatus {
+        onActivity { form.view.postDelayed({ form.scanner.start() }, 500) }
+        assertTrue("scan did not end", form.done.await(40, TimeUnit.SECONDS))
+        return form.status.get()
+    }
+
+    private fun ActivityScenario<ScanTestActivity>.screenshotsBlocked(): Boolean =
+        on { it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
+
+    private fun inActivity(test: (ActivityScenario<ScanTestActivity>) -> Unit) =
+        ActivityScenario.launch(ScanTestActivity::class.java).use(test)
+
+    @Test fun scannedCardBlocksScreenshotsUntilItIsCleared() = inActivity { scenario ->
+        val root = scenario.root()
+        val form = scenario.on { Form(it, root, card("number", "expiry", "cvc")) }
+        assertFalse(scenario.screenshotsBlocked())
+        assertEquals(ScanStatus.FILLED, scenario.scanInto(form))
+        assertTrue("scanned card is shown", scenario.screenshotsBlocked())
+        scenario.on { form.cvc.clear() }
+        assertTrue("part of the scanned card is still shown", scenario.screenshotsBlocked())
+        scenario.on { form.fields.forEach { it.clear() } }
+        assertFalse("scanned card was cleared", scenario.screenshotsBlocked())
+    }
+
+    @Test fun leavingTheScannedFormRestoresScreenshots() = inActivity { scenario ->
+        val root = scenario.root()
+        val form = scenario.on { Form(it, root, card("number", "expiry", "cvc")) }
+        assertEquals(ScanStatus.FILLED, scenario.scanInto(form))
+        scenario.on { it.setContentView(FrameLayout(it)) }
+        assertFalse("scanned form left the screen", scenario.screenshotsBlocked())
+    }
+
+    @Test fun scanThatReadsNoCardRestoresScreenshots() = inActivity { scenario ->
+        val root = scenario.root()
+        val form = scenario.on { Form(it, root, card("expiry", "cvc")) }
+        assertEquals(ScanStatus.TIMED_OUT, scenario.scanInto(form))
+        assertFalse(scenario.screenshotsBlocked())
+    }
+
+    @Test fun secureFlagSetByTheAppIsKept() = inActivity { scenario ->
+        val root = scenario.root()
+        scenario.on { it.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        val form = scenario.on { Form(it, root, card("number", "expiry", "cvc")) }
+        assertEquals(ScanStatus.FILLED, scenario.scanInto(form))
+        scenario.on { form.fields.forEach { it.clear() } }
+        scenario.on { it.setContentView(FrameLayout(it)) }
+        assertTrue("the app set the flag", scenario.screenshotsBlocked())
+    }
+
+    @Test fun twoScannedFormsBlockScreenshotsUntilBothAreCleared() = inActivity { scenario ->
+        val root = scenario.root()
+        val first = scenario.on { Form(it, root, card("number", "expiry", "cvc")) }
+        val second = scenario.on { Form(it, root, card("amex", "expiry", "cid")) }
+        assertEquals(ScanStatus.FILLED, scenario.scanInto(first))
+        assertEquals(ScanStatus.FILLED, scenario.scanInto(second))
+        scenario.on { first.fields.forEach { it.clear() } }
+        assertTrue("the second scanned card is still shown", scenario.screenshotsBlocked())
+        scenario.on { second.fields.forEach { it.clear() } }
+        assertFalse("both scanned cards were cleared", scenario.screenshotsBlocked())
     }
 
     @Test fun fullCardFills() {
