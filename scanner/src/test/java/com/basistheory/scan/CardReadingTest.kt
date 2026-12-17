@@ -117,6 +117,40 @@ class CardReadingTest {
         assertEquals("4321", result?.code)
     }
 
+    @Test fun labeledCodeSeenOnceWithholdsALooseCodeReadEarlier() {
+        val loose = listOf(amex, "9876")
+        val result = readFrames(loose, loose, listOf(amex, "EXP 12/32"), listOf(amex, "EXP 12/32", "CID 4321"))
+        assertEquals("1232", result?.expiry)
+        assertNull(result?.code)
+    }
+
+    @Test fun labeledCodeFillsOnceItIsConfirmed() {
+        val loose = listOf(amex, "9876")
+        val labeled = listOf(amex, "EXP 12/32", "CID 4321")
+        assertEquals("4321", readFrames(loose, loose, labeled, labeled)?.code)
+    }
+
+    @Test fun outrankedLooseCodeCannotSettleAgain() {
+        val loose = listOf(amex, "9876")
+        val labeled = listOf(amex, "EXP 12/32", "CID 4321")
+        assertNull(readFrames(loose, loose, labeled, loose, loose)?.code)
+    }
+
+    @Test fun labeledExpirySeenOnceWithholdsALooseDateReadEarlier() {
+        val loose = listOf("4242 4242 4242 4242", "11/31")
+        assertNull(readFrames(loose, loose, listOf("4242 4242 4242 4242", "EXP 12/32"))?.expiry)
+    }
+
+    @Test fun valueOnTheRowAfterALoneCodeLabelIsLabeled() {
+        assertEquals("4321", read(amex, "CID", "4321", "9876", "EXP 12/32")?.code)
+    }
+
+    @Test fun codeOnTheRowAfterALoneLabelReplacesALooseCodeReadEarlier() {
+        val loose = listOf(amex, "9876")
+        val split = listOf(amex, "CID", "4321")
+        assertEquals("4321", readFrames(loose, loose, split, split)?.code)
+    }
+
     @Test fun readsTheExpiryNextToAStartDate() {
         val result = read("4242 4242 4242 4242", "VALID FROM", "01/35", "VALID THRU", "12/32")
         assertEquals("1232", result?.expiry)

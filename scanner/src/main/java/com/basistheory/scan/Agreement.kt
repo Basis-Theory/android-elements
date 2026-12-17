@@ -8,9 +8,11 @@ internal data class Reading(val number: String, val expiry: String?, val code: S
     val fields = listOfNotNull("number", expiry?.let { "expiry" }, code?.let { "cvc" })
 }
 
-// A labeled value replaces an unlabeled one. Two values of the same strength that disagree leave the field
-// empty, so a misread never settles a payment field once better evidence contradicts it.
+// A labeled value replaces an unlabeled one. A single labeled read already withholds an unlabeled value it
+// contradicts, and that value cannot settle again. Two values of the same strength that disagree leave the
+// field empty, so a misread never settles a payment field once better evidence contradicts it.
 private class Evidence {
+    private val outranked = mutableSetOf<String>()
     private var last: String? = null
     private var lastLabeled = false
     private var lastAt = 0L
@@ -26,6 +28,11 @@ private class Evidence {
 
     fun observe(candidate: String?, candidateLabeled: Boolean, now: Long) {
         if (candidate == null) return
+        val current = value
+        if (candidateLabeled && current != null && !labeled && candidate != current) {
+            outranked.add(current)
+            value = null
+        }
         if (candidate == last && now - lastAt <= 1800) agree(candidate, candidateLabeled && lastLabeled)
         last = candidate
         lastLabeled = candidateLabeled
@@ -33,6 +40,7 @@ private class Evidence {
     }
 
     private fun agree(candidate: String, candidateLabeled: Boolean) {
+        if (!candidateLabeled && candidate in outranked) return
         val dispute = disputedAt
         if (dispute != null) {
             if (candidateLabeled && !dispute) settle(candidate, true)
@@ -122,6 +130,7 @@ internal class Agreement {
         }
         val loneDateLabel = rows.map { it.isNotEmpty() && it.replaceFirst(dateLabel, "").isEmpty() }
         val loneStartLabel = rows.map { it.isNotEmpty() && it.replaceFirst(startLabel, "").isEmpty() }
+        val loneCodeLabel = rows.map { it.isNotEmpty() && it.replaceFirst(codeLabel, "").isEmpty() }
         val looseValues = mutableListOf<String>()
         for ((index, row) in rows.withIndex()) {
             if (row.isEmpty()) continue
@@ -132,6 +141,10 @@ internal class Agreement {
             }
             if (startText != null) {
                 date(startText, bare = true)?.let { startDates.add(it.value) }
+                continue
+            }
+            if (index > 0 && loneCodeLabel[index - 1] && row.all { it in '0'..'9' }) {
+                code(row, labeled = true)
                 continue
             }
             val afterDateLabel = index > 0 && loneDateLabel[index - 1]
