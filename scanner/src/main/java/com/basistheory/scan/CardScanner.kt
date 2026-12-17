@@ -248,8 +248,8 @@ class CardScanner(
         fun process(frame: Bitmap) {
             try {
                 val model = reader ?: Reader(host).also { reader = it }
-                val result = model.read(frame) ?: return
-                main.post { applyReading(result) }
+                val result = model.read(frame)
+                main.post { analyzed(result) }
             } catch (_: Exception) {
                 main.post { finish(ScanStatus.FAILED) }
             } catch (_: OutOfMemoryError) {
@@ -257,6 +257,14 @@ class CardScanner(
             } finally {
                 frame.recycle()
             }
+        }
+
+        fun analyzed(result: Reading?) {
+            if (current !== this) return
+            deadline.analyzed()
+            if (result != null) return applyReading(result)
+            deadline.due(SystemClock.uptimeMillis())?.let { return finish(it) }
+            arm()
         }
 
         fun applyReading(result: Reading) {

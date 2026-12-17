@@ -11,6 +11,8 @@ class ScanDeadlineTest {
 
     private fun started() = ScanDeadline().apply { start(0) }
 
+    private fun ScanDeadline.frames(count: Int) = repeat(count) { analyzed() }
+
     @Test fun timesOutWhenNothingIsRead() {
         val deadline = started()
         assertEquals(20_000L, deadline.nextCheck())
@@ -25,6 +27,7 @@ class ScanDeadlineTest {
     @Test fun endsPartialThreeSecondsAfterLastNewField() {
         val deadline = started()
         assertNull(deadline.read(numberAndExpiry, false, 1_000))
+        deadline.frames(4)
         assertEquals(4_000L, deadline.nextCheck())
         assertNull(deadline.due(3_999))
         assertEquals(ScanStatus.PARTIAL, deadline.due(4_000))
@@ -33,7 +36,9 @@ class ScanDeadlineTest {
     @Test fun newFieldRestartsSettle() {
         val deadline = started()
         deadline.read(number, false, 1_000)
+        deadline.frames(4)
         deadline.read(numberAndExpiry, false, 3_000)
+        deadline.frames(4)
         assertNull(deadline.due(5_000))
         assertEquals(6_000L, deadline.nextCheck())
         assertEquals(ScanStatus.PARTIAL, deadline.due(6_000))
@@ -42,7 +47,9 @@ class ScanDeadlineTest {
     @Test fun repeatedFieldsDoNotRestartSettle() {
         val deadline = started()
         deadline.read(number, false, 1_000)
+        deadline.frames(2)
         deadline.read(number, false, 3_000)
+        deadline.frames(2)
         assertEquals(ScanStatus.PARTIAL, deadline.due(4_000))
     }
 
@@ -59,8 +66,54 @@ class ScanDeadlineTest {
     @Test fun firstReadReplacesNumberTimeout() {
         val deadline = started()
         deadline.read(number, false, 19_000)
+        deadline.frames(4)
         assertNull(deadline.due(20_000))
         assertEquals(ScanStatus.PARTIAL, deadline.due(22_000))
+    }
+
+    @Test fun slowDeviceKeepsLookingUntilEnoughFramesAreAnalyzed() {
+        val deadline = started()
+        deadline.read(numberAndExpiry, false, 1_000)
+        deadline.frames(3)
+        assertNull(deadline.due(6_000))
+        assertEquals(11_000L, deadline.nextCheck())
+        deadline.analyzed()
+        assertEquals(ScanStatus.PARTIAL, deadline.due(6_000))
+    }
+
+    @Test fun fastDeviceStillWaitsTheFullSettleTime() {
+        val deadline = started()
+        deadline.read(numberAndExpiry, false, 1_000)
+        deadline.frames(10)
+        assertEquals(4_000L, deadline.nextCheck())
+        assertNull(deadline.due(3_999))
+        assertEquals(ScanStatus.PARTIAL, deadline.due(4_000))
+    }
+
+    @Test fun newFieldRestartsTheFrameCount() {
+        val deadline = started()
+        deadline.read(number, false, 1_000)
+        deadline.frames(4)
+        deadline.read(numberAndExpiry, false, 2_000)
+        deadline.frames(3)
+        assertNull(deadline.due(9_000))
+        deadline.analyzed()
+        assertEquals(ScanStatus.PARTIAL, deadline.due(9_000))
+    }
+
+    @Test fun framesBeforeTheFirstReadDoNotCount() {
+        val deadline = started()
+        deadline.frames(10)
+        deadline.read(number, false, 1_000)
+        assertNull(deadline.due(5_000))
+    }
+
+    @Test fun slowDeviceStillEndsAtTheDetailsCap() {
+        val deadline = started()
+        deadline.read(number, false, 1_000)
+        deadline.analyzed()
+        assertNull(deadline.due(10_999))
+        assertEquals(ScanStatus.PARTIAL, deadline.due(11_000))
     }
 
     @Test fun mapsDeviceOrientationToAnalysisRotation() {
