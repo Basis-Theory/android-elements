@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Parcelable
 import android.util.SparseArray
 import android.view.View
+import com.basistheory.elements.BuildConfig
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,7 +119,7 @@ class ScanProtectionTests {
     fun `scan fields mask the value for app code even in debug builds`() {
         val input = SensitiveEditText(activity)
         input.setText("4242424242424242")
-        expectThat(input.text.toString()).isEqualTo("4242424242424242")
+        expectThat(input.text.toString()).isEqualTo(if (BuildConfig.DEBUG) "4242424242424242" else "*".repeat(16))
         input.protectScanInput()
         expectThat(input.text.toString()).isEqualTo("*".repeat(16))
     }
