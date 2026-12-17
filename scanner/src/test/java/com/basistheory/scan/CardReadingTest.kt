@@ -144,6 +144,23 @@ class CardReadingTest {
         assertNull(result?.code)
     }
 
+    @Test fun codeBelowALoneLabelKeepsTheLabelPrefixRule() {
+        val split = listOf("4242424242424242", "12/32", "CVV", "4242 424", "781")
+        val result = readFrames(split, split)
+        assertEquals("1232", result?.expiry)
+        assertEquals("424", result?.code)
+    }
+
+    @Test fun unreadableLabeledCodeLeavesTheCodeEmpty() {
+        val result = read("4242424242424242", "12/32", "CVV", "42", "781")
+        assertEquals("1232", result?.expiry)
+        assertNull(result?.code)
+    }
+
+    @Test fun codeLabelWithAnUnreadableValueLeavesTheCodeEmpty() {
+        assertNull(read("4242424242424242", "12/32", "CVV 4X1", "781")?.code)
+    }
+
     @Test fun looseCodeThatMatchesTheLabeledReadStillFills() {
         val labeled = listOf("4242424242424242", "12/32", "CVV 737")
         val loose = listOf("4242424242424242", "12/32", "737")

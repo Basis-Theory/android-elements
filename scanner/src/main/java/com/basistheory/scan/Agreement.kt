@@ -142,8 +142,8 @@ internal class Agreement {
                 date(startText, bare = true)?.let { startDates.add(it.value) }
                 continue
             }
-            if (index > 0 && loneCodeLabel[index - 1] && row.all { it in '0'..'9' }) {
-                code(row, labeled = true)
+            if (index > 0 && loneCodeLabel[index - 1] && row.all { it in '0'..'9' || it == ' ' }) {
+                code("CVV $row".replaceFirst(codeLabel, ""), labeled = true)
                 continue
             }
             val afterDateLabel = index > 0 && loneDateLabel[index - 1]
@@ -161,6 +161,8 @@ internal class Agreement {
         dates.keys.removeAll(startDates)
         if (loneStartLabel.any { it }) dates.values.removeAll { !it }
         if (loneDateLabel.none { it } || dates.isNotEmpty()) looseValues.forEach { code(it) }
+        // A code label whose value could not be read means the printed code is unknown, so no loose value stands in for it.
+        if (rows.any { codeLabel.containsMatchIn(it) } && codes.values.none { it }) codes.clear()
         fun <K> Map<K, Boolean>.pick(): Pair<K, Boolean>? =
             (filterValues { it }.keys.singleOrNull() ?: keys.singleOrNull())?.let { it to getValue(it) }
         val date = dates.pick()
