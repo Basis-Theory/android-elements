@@ -66,6 +66,7 @@ internal class Agreement {
     private var priorTime = 0L
     private val expiryEvidence = Evidence()
     private val codeEvidence = Evidence()
+    private val startDates = mutableSetOf<String>()
     private var confirmed: Reading? = null
     private val dateLabel = Regex("^(?:EXP(?:IRES|IRY|IRATION)?(?: *DATE)?|(?:VALID |GOOD )?(?:THRU|THROUGH|UNTIL)|MM */ *YY(?:YY)?)[:. ]*")
     private val startLabel = Regex("^(?:VALID *FROM|MEMBER *SINCE|SINCE|FROM|ISSUED?(?: *ON)?)[:. ]*")
@@ -73,6 +74,16 @@ internal class Agreement {
     private val datePattern = Regex("([0-9]{1,2}) *[/ .-] *((?:20)?[0-9]{2})(?: +([0-9]{3,4}))?")
     private val bareDate = Regex("[0-9]{2}(?:20)?[0-9]{2}")
     private val iso = Regex("(20[0-9]{2}) *[/.-] *([0-9]{1,2})")
+
+    private fun date(value: String, bare: Boolean): Pair<String, String>? {
+        var text = if (bare && value.matches(bareDate)) value.take(2) + "/" + value.drop(2) else value
+        iso.matchEntire(text)?.groupValues?.let { text = it[2] + "/" + it[1] }
+        val match = datePattern.matchEntire(text)?.groupValues ?: return null
+        val month = match[1].toInt()
+        val year = match[2].takeLast(2)
+        if (month !in 1..12 || YearMonth.of(2000 + year.toInt(), month) < YearMonth.now()) return null
+        return match[1].padStart(2, '0') + year to match[3]
+    }
 
     private fun valid(pan: String): Boolean =
         pan.length in 12..19 && pan.all { it in '0'..'9' } && LuhnValidator().validate(pan) &&
@@ -107,25 +118,29 @@ internal class Agreement {
         val loneStartLabel = rows.map { it.isNotEmpty() && it.replaceFirst(startLabel, "").isEmpty() }
         val looseValues = mutableListOf<String>()
         for ((index, row) in rows.withIndex()) {
-            if (row.isEmpty() || startLabel.containsMatchIn(row) || (index > 0 && loneStartLabel[index - 1])) continue
+            if (row.isEmpty()) continue
+            val startText = when {
+                startLabel.containsMatchIn(row) -> row.replaceFirst(startLabel, "")
+                index > 0 && loneStartLabel[index - 1] -> row
+                else -> null
+            }
+            if (startText != null) {
+                date(startText, bare = true)?.let { startDates.add(it.first) }
+                continue
+            }
             val afterDateLabel = index > 0 && loneDateLabel[index - 1]
             val raw = if (afterDateLabel && row.matches(bareDate)) "EXP $row" else row
-            var text = raw.replaceFirst(dateLabel, "")
+            val text = raw.replaceFirst(dateLabel, "")
             val labeledDate = text != raw || afterDateLabel
             if (text == raw) {
                 val labeled = codeLabel.containsMatchIn(raw)
                 if (!labeled && raw.matches(bareDate)) looseValues.add(raw) else code(raw.replaceFirst(codeLabel, ""), labeled)
             }
-            else if (text.matches(bareDate)) text = text.take(2) + "/" + text.drop(2)
-            iso.matchEntire(text)?.groupValues?.let { text = it[2] + "/" + it[1] }
-            val match = datePattern.matchEntire(text)?.groupValues ?: continue
-            val month = match[1].toInt()
-            val year = match[2].takeLast(2)
-            if (month !in 1..12 || YearMonth.of(2000 + year.toInt(), month) < YearMonth.now()) continue
-            val date = match[1].padStart(2, '0') + year
-            dates[date] = dates[date] == true || labeledDate
-            code(match[3])
+            val (found, trailing) = date(text, bare = text != raw) ?: continue
+            dates[found] = dates[found] == true || labeledDate
+            code(trailing)
         }
+        dates.keys.removeAll(startDates)
         if (loneStartLabel.any { it }) dates.values.removeAll { !it }
         if (loneDateLabel.none { it } || dates.isNotEmpty()) looseValues.forEach { code(it) }
         fun <K> Map<K, Boolean>.pick(): Pair<K, Boolean>? =
@@ -135,7 +150,7 @@ internal class Agreement {
         expiryEvidence.observe(date?.first, date?.second == true, now)
         codeEvidence.observe(candidate?.first, candidate?.second == true, now)
         if (!same && confirmed == null) return null
-        val expiry = expiryEvidence.value
+        val expiry = expiryEvidence.value?.takeUnless { it in startDates }
         val cvc = codeEvidence.value?.takeUnless { !codeEvidence.labeled && it == expiry }
         val result = Reading(pan, expiry, cvc)
         if (result == confirmed) return null

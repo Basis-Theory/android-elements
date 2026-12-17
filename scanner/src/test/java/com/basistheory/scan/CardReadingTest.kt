@@ -72,6 +72,26 @@ class CardReadingTest {
         assertNull(read("4242 4242 4242 4242", "01/35", "VALID FROM")?.expiry)
     }
 
+    @Test fun startDateRecognizedLaterRemovesItFromTheExpiry() {
+        val loose = listOf("4242 4242 4242 4242", "01/35")
+        val start = listOf("4242 4242 4242 4242", "VALID FROM 01/35", "CVV 123")
+        val result = readFrames(loose, loose, start, start)
+        assertNull(result?.expiry)
+        assertEquals("123", result?.code)
+    }
+
+    @Test fun startDateOnItsOwnRowRecognizedLaterRemovesItFromTheExpiry() {
+        val loose = listOf("4242 4242 4242 4242", "01/35")
+        val start = listOf("4242 4242 4242 4242", "VALID FROM", "01/35")
+        assertNull(readFrames(loose, loose, start, start)?.expiry)
+    }
+
+    @Test fun labeledExpiryReplacesAStartDateReadEarlier() {
+        val loose = listOf("4242 4242 4242 4242", "01/35")
+        val both = listOf("4242 4242 4242 4242", "VALID FROM 01/35", "VALID THRU 12/32")
+        assertEquals("1232", readFrames(loose, loose, both, both)?.expiry)
+    }
+
     @Test fun readsTheExpiryNextToAStartDate() {
         val result = read("4242 4242 4242 4242", "VALID FROM", "01/35", "VALID THRU", "12/32")
         assertEquals("1232", result?.expiry)
