@@ -49,6 +49,25 @@ class CardReadingTest {
         assertEquals("4321", result?.code)
     }
 
+    @Test fun readsLabeledCodeBetweenALoneExpiryLabelAndItsValueWithoutTakingTheValueAsCode() {
+        val result = read("3782 822463 10005", "EXP", "CID 4321", "1232")
+        assertEquals("4321", result?.code)
+        assertNull(result?.expiry)
+    }
+
+    @Test fun leavesLooseFourDigitsUnreadWhenAnExpiryLabelHasNoDate() {
+        val result = read("3782 822463 10005", "1234", "VALID THRU")
+        assertEquals("378282246310005", result?.number)
+        assertNull(result?.expiry)
+        assertNull(result?.code)
+    }
+
+    @Test fun readsLooseAmexCodeWhenTheLabeledExpiryIsFound() {
+        val result = read("1234", "3782 822463 10005", "VALID THRU", "12/32")
+        assertEquals("1232", result?.expiry)
+        assertEquals("1234", result?.code)
+    }
+
     @Test fun neverReadsAnInvalidDateAfterADateLabelAsCode() {
         val result = read("3782 822463 10005", "EXP", "1399")
         assertEquals("378282246310005", result?.number)

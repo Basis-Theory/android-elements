@@ -22,6 +22,7 @@ internal class Agreement {
     private val dateLabel = Regex("^(?:EXP(?:IRES|IRY|IRATION)?(?: *DATE)?|(?:VALID |GOOD )?(?:THRU|THROUGH|UNTIL)|MM */ *YY(?:YY)?)[:. ]*")
     private val codeLabel = Regex("^(?:CV[VC]2?|CID|CSC|SECURITY *CODE|CARD *ID)[:. ]*(?:[0-9]{4} +)?")
     private val datePattern = Regex("([0-9]{1,2}) *[/ .-] *((?:20)?[0-9]{2})(?: +([0-9]{3,4}))?")
+    private val bareDate = Regex("[0-9]{2}(?:20)?[0-9]{2}")
     private val iso = Regex("(20[0-9]{2}) *[/.-] *([0-9]{1,2})")
 
     private fun valid(pan: String): Boolean =
@@ -52,13 +53,16 @@ internal class Agreement {
         fun code(value: String, labeled: Boolean = false) {
             if (value.length == size && value.all { it in '0'..'9' } && (labeled || !pan.contains(value))) codes.add(value)
         }
-        var afterDateLabel = false
-        for (row in rows) {
-            val raw = if (afterDateLabel) "EXP $row" else row
+        val loneDateLabel = rows.map { it.isNotEmpty() && it.replaceFirst(dateLabel, "").isEmpty() }
+        val looseValues = mutableListOf<String>()
+        for ((index, row) in rows.withIndex()) {
+            val raw = if (index > 0 && loneDateLabel[index - 1] && row.matches(bareDate)) "EXP $row" else row
             var text = raw.replaceFirst(dateLabel, "")
-            afterDateLabel = row.isNotEmpty() && text.isEmpty()
-            if (text == raw) code(raw.replaceFirst(codeLabel, ""), codeLabel.containsMatchIn(raw))
-            else if (text.matches(Regex("[0-9]{2}(20)?[0-9]{2}"))) text = text.take(2) + "/" + text.drop(2)
+            if (text == raw) {
+                val labeled = codeLabel.containsMatchIn(raw)
+                if (!labeled && raw.matches(bareDate)) looseValues.add(raw) else code(raw.replaceFirst(codeLabel, ""), labeled)
+            }
+            else if (text.matches(bareDate)) text = text.take(2) + "/" + text.drop(2)
             iso.matchEntire(text)?.groupValues?.let { text = it[2] + "/" + it[1] }
             val match = datePattern.matchEntire(text)?.groupValues ?: continue
             val month = match[1].toInt()
@@ -67,6 +71,7 @@ internal class Agreement {
             dates.add(match[1].padStart(2, '0') + year)
             code(match[3])
         }
+        if (loneDateLabel.none { it } || dates.isNotEmpty()) looseValues.forEach { code(it) }
         val date = dates.singleOrNull()
         val candidate = codes.singleOrNull()
         val expiry = confirmed?.expiry ?: date?.takeIf { it == lastDate && now - dateAt <= 1800 }
