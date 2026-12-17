@@ -92,6 +92,31 @@ class CardReadingTest {
         assertEquals("1232", readFrames(loose, loose, both, both)?.expiry)
     }
 
+    @Test fun looseValueThatIsAPastStartDateIsNotKeptAsCode() {
+        val loose = listOf(amex, "0124")
+        val printed = listOf(amex, "VALID FROM 01/24", "EXP 12/32")
+        val result = readFrames(loose, loose, printed, printed)
+        assertEquals("1232", result?.expiry)
+        assertNull(result?.code)
+    }
+
+    @Test fun looseValueThatIsAnyPrintedDateIsNotReadAsCode() {
+        val result = read(amex, "0124", "MEMBER SINCE", "01/24", "EXP 12/32")
+        assertEquals("1232", result?.expiry)
+        assertNull(result?.code)
+    }
+
+    @Test fun labeledCodeIsKeptEvenWhenItMatchesAPrintedDate() {
+        val result = read(amex, "CID 0124", "VALID FROM 01/24", "EXP 12/32")
+        assertEquals("0124", result?.code)
+    }
+
+    @Test fun looseCodeThatMatchesNoPrintedDateIsStillRead() {
+        val result = read(amex, "4321", "VALID FROM 01/24", "EXP 12/32")
+        assertEquals("1232", result?.expiry)
+        assertEquals("4321", result?.code)
+    }
+
     @Test fun readsTheExpiryNextToAStartDate() {
         val result = read("4242 4242 4242 4242", "VALID FROM", "01/35", "VALID THRU", "12/32")
         assertEquals("1232", result?.expiry)

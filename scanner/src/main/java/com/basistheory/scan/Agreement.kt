@@ -67,6 +67,7 @@ internal class Agreement {
     private val expiryEvidence = Evidence()
     private val codeEvidence = Evidence()
     private val startDates = mutableSetOf<String>()
+    private val printedDates = mutableSetOf<String>()
     private var confirmed: Reading? = null
     private val dateLabel = Regex("^(?:EXP(?:IRES|IRY|IRATION)?(?: *DATE)?|(?:VALID |GOOD )?(?:THRU|THROUGH|UNTIL)|MM */ *YY(?:YY)?)[:. ]*")
     private val startLabel = Regex("^(?:VALID *FROM|MEMBER *SINCE|SINCE|FROM|ISSUED?(?: *ON)?)[:. ]*")
@@ -75,14 +76,19 @@ internal class Agreement {
     private val bareDate = Regex("[0-9]{2}(?:20)?[0-9]{2}")
     private val iso = Regex("(20[0-9]{2}) *[/.-] *([0-9]{1,2})")
 
-    private fun date(value: String, bare: Boolean): Pair<String, String>? {
+    private class PrintedDate(val value: String, val expired: Boolean, val trailing: String)
+
+    // Every printed date is remembered, past ones included, so its digits are never taken for a code.
+    private fun date(value: String, bare: Boolean): PrintedDate? {
         var text = if (bare && value.matches(bareDate)) value.take(2) + "/" + value.drop(2) else value
         iso.matchEntire(text)?.groupValues?.let { text = it[2] + "/" + it[1] }
         val match = datePattern.matchEntire(text)?.groupValues ?: return null
         val month = match[1].toInt()
         val year = match[2].takeLast(2)
-        if (month !in 1..12 || YearMonth.of(2000 + year.toInt(), month) < YearMonth.now()) return null
-        return match[1].padStart(2, '0') + year to match[3]
+        if (month !in 1..12) return null
+        val found = PrintedDate(match[1].padStart(2, '0') + year, YearMonth.of(2000 + year.toInt(), month) < YearMonth.now(), match[3])
+        printedDates.add(found.value)
+        return found
     }
 
     private fun valid(pan: String): Boolean =
@@ -125,7 +131,7 @@ internal class Agreement {
                 else -> null
             }
             if (startText != null) {
-                date(startText, bare = true)?.let { startDates.add(it.first) }
+                date(startText, bare = true)?.let { startDates.add(it.value) }
                 continue
             }
             val afterDateLabel = index > 0 && loneDateLabel[index - 1]
@@ -136,9 +142,9 @@ internal class Agreement {
                 val labeled = codeLabel.containsMatchIn(raw)
                 if (!labeled && raw.matches(bareDate)) looseValues.add(raw) else code(raw.replaceFirst(codeLabel, ""), labeled)
             }
-            val (found, trailing) = date(text, bare = text != raw) ?: continue
-            dates[found] = dates[found] == true || labeledDate
-            code(trailing)
+            val found = date(text, bare = text != raw) ?: continue
+            code(found.trailing)
+            if (!found.expired) dates[found.value] = dates[found.value] == true || labeledDate
         }
         dates.keys.removeAll(startDates)
         if (loneStartLabel.any { it }) dates.values.removeAll { !it }
@@ -151,7 +157,7 @@ internal class Agreement {
         codeEvidence.observe(candidate?.first, candidate?.second == true, now)
         if (!same && confirmed == null) return null
         val expiry = expiryEvidence.value?.takeUnless { it in startDates }
-        val cvc = codeEvidence.value?.takeUnless { !codeEvidence.labeled && it == expiry }
+        val cvc = codeEvidence.value?.takeUnless { !codeEvidence.labeled && (it == expiry || it in printedDates) }
         val result = Reading(pan, expiry, cvc)
         if (result == confirmed) return null
         confirmed = result
