@@ -1,6 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:theme="@style/Theme.AppCompat.Light.NoActionBar" android:largeHeap="true">
         <activity android:name="com.basistheory.scan.ScanTestActivity" android:exported="false" />
-        <activity android:name="com.basistheory.scan.ResultActivity" android:exported="false" />
     </application>
 </manifest>
