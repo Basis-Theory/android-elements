@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class ScanFlowTest {
-    private data class Outcome(val status: ScanStatus, val fields: List<String>, val codeComplete: Boolean)
+    private data class Outcome(val status: ScanStatus, val fields: List<String>, val codeComplete: Boolean, val numberEmpty: Boolean)
 
     private val ended = setOf(
         ScanStatus.FILLED, ScanStatus.PARTIAL, ScanStatus.CANCELLED, ScanStatus.DENIED,
@@ -70,9 +70,15 @@ class ScanFlowTest {
         frame
     }
 
-    private fun scan(source: FrameSource, inline: Boolean = false, linkedCode: Boolean = true): Outcome {
+    private fun scan(
+        source: FrameSource,
+        inline: Boolean = false,
+        linkedCode: Boolean = true,
+        removePreview: Boolean = false,
+    ): Outcome {
         val outcome = AtomicReference<Outcome>()
         val done = CountDownLatch(1)
+        val numberField = AtomicReference<CardNumberElement>()
         ActivityScenario.launch(ScanTestActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val number = CardNumberElement(activity).apply { binLookup = false }
@@ -82,9 +88,11 @@ class ScanFlowTest {
                 listOf(number, expiry, cvc).forEach { form.addView(it, -1, 160) }
                 val slot = if (inline) FrameLayout(activity).also { form.addView(it, -1, 600) } else null
                 activity.setContentView(form)
+                numberField.set(number)
                 val scanner = CardScanner(activity, number, expiry, cvc) { status, names ->
+                    if (status == ScanStatus.SCANNING && removePreview) slot?.post { slot.removeAllViews() }
                     if (status in ended) {
-                        outcome.set(Outcome(status, names, cvc.isComplete))
+                        outcome.set(Outcome(status, names, cvc.isComplete, number.isEmpty))
                         done.countDown()
                     }
                 }
@@ -92,6 +100,10 @@ class ScanFlowTest {
                 form.postDelayed({ scanner.start(previewIn = slot) }, 500)
             }
             assertTrue("scan did not end", done.await(40, TimeUnit.SECONDS))
+            if (removePreview) {
+                Thread.sleep(6000)
+                scenario.onActivity { outcome.set(outcome.get().copy(numberEmpty = numberField.get().isEmpty)) }
+            }
         }
         return outcome.get()
     }
@@ -128,6 +140,12 @@ class ScanFlowTest {
         val result = scan(card("expiry", "cvc"), inline = true)
         assertEquals(ScanStatus.TIMED_OUT, result.status)
         assertEquals(emptyList<String>(), result.fields)
+    }
+
+    @Test fun removingInlinePreviewCancelsAndLeavesFieldsAlone() {
+        val result = scan(card("number", "expiry", "cvc"), inline = true, removePreview = true)
+        assertEquals(ScanStatus.CANCELLED, result.status)
+        assertTrue("a reading reached the form after the preview was removed", result.numberEmpty)
     }
 
     @Test fun amexFillsWithFourDigitCode() {

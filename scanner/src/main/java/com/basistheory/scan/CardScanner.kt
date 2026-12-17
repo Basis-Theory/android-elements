@@ -119,15 +119,13 @@ class CardScanner(
                 host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 securedHost = true
             }
-            if (container != null) {
-                container.addOnAttachStateChangeListener(detach)
-            }
             root = LinearLayout(host).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(32, 0, 32, 0)
                 setBackgroundColor(Color.rgb(12, 31, 42))
             }
+            if (container != null) root.addOnAttachStateChangeListener(detach)
             fun label(value: String, size: Float) = TextView(host).apply {
                 text = value
                 textSize = size
@@ -264,7 +262,7 @@ class CardScanner(
             if (current !== this) return
             current = null
             host.lifecycle.removeObserver(this)
-            container?.removeOnAttachStateChangeListener(detach)
+            root.removeOnAttachStateChangeListener(detach)
             main.removeCallbacksAndMessages(null)
             orientation.disable()
             analysis.clearAnalyzer()
