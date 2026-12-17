@@ -209,6 +209,8 @@ class CardScanner(
                             process(frame)
                         } catch (_: Exception) {
                             main.post { finish(ScanStatus.FAILED) }
+                        } catch (_: OutOfMemoryError) {
+                            main.post { finish(ScanStatus.FAILED) }
                         } finally {
                             image.close()
                         }
@@ -241,6 +243,8 @@ class CardScanner(
                 val result = model.read(frame) ?: return
                 main.post { applyReading(result) }
             } catch (_: Exception) {
+                main.post { finish(ScanStatus.FAILED) }
+            } catch (_: OutOfMemoryError) {
                 main.post { finish(ScanStatus.FAILED) }
             } finally {
                 frame.recycle()
