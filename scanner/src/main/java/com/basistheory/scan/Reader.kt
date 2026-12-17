@@ -5,6 +5,8 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.*
+import java.nio.Buffer
+import java.nio.ByteBuffer
 import java.nio.FloatBuffer
 import java.security.MessageDigest
 import kotlin.math.*
@@ -16,12 +18,29 @@ internal class Reader(context: Context) : AutoCloseable {
     private val detector = load(context, "detector.onnx", "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d")
     private val reader = load(context, "tiny.onnx", "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6")
 
+    // Models stay out of the Java heap, which can be as small as 16 MB on some devices.
     private fun load(context: Context, name: String, hash: String): OrtSession {
-        val bytes = context.assets.open(name).use { it.readBytes() }
-        check(MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) } == hash)
+        val digest = MessageDigest.getInstance("SHA-256")
+        var model = ByteBuffer.allocateDirect(0)
+        context.assets.open(name).use { input ->
+            model = ByteBuffer.allocateDirect(maxOf(input.available(), 1 shl 16))
+            val chunk = ByteArray(1 shl 16)
+            while (true) {
+                val read = input.read(chunk)
+                if (read < 0) break
+                if (model.remaining() < read) {
+                    (model as Buffer).flip()
+                    model = ByteBuffer.allocateDirect(model.capacity() * 2).put(model)
+                }
+                digest.update(chunk, 0, read)
+                model.put(chunk, 0, read)
+            }
+        }
+        (model as Buffer).flip()
+        check(digest.digest().joinToString("") { "%02x".format(it) } == hash)
         return OrtSession.SessionOptions().use {
             it.setIntraOpNumThreads(2)
-            env.createSession(bytes, it)
+            env.createSession(model, it)
         }
     }
 
