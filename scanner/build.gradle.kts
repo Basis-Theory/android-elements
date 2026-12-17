@@ -89,9 +89,18 @@ afterEvaluate {
     }
 }
 
+if (providers.gradleProperty("elementsVersion").isPresent) {
+    configurations.configureEach {
+        resolutionStrategy.dependencySubstitution {
+            substitute(module("com.github.basis-theory:android-elements")).using(project(":lib"))
+        }
+    }
+}
+
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
-    api(project(":lib"))
+    val elementsVersion = providers.gradleProperty("elementsVersion").orNull
+    if (elementsVersion == null) api(project(":lib")) else api("com.github.basis-theory:android-elements:$elementsVersion")
     implementation(libs.androidx.appcompat)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)
