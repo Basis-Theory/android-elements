@@ -16,4 +16,3 @@ ONNX Runtime 1.22.0 (com.microsoft.onnxruntime:onnxruntime-android)
   Copyright (c) Microsoft Corporation
   Source: https://github.com/microsoft/onnxruntime
   License: MIT License, see onnxruntime-LICENSE.txt
-  Third-party notices: see onnxruntime-ThirdPartyNotices.txt
