@@ -1,6 +1,7 @@
 package com.basistheory.scan
 
 import android.Manifest
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,6 +10,8 @@ import android.graphics.Typeface
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -237,6 +240,22 @@ class ScanFlowTest {
         scenario.on { second.first.start(previewIn = slot) }
         scenario.on { slot.button("Replace card and clear security code?")!!.performClick() }
         assertTrue("a new scan can start", second.second.await(10, TimeUnit.SECONDS))
+    }
+
+    @Test fun scanStartedFromAnActivityResultCallbackFills() = inActivity { scenario ->
+        val root = scenario.root()
+        val form = scenario.on { Form(it, root, card("number", "expiry", "cvc")) }
+        val stateInCallback = AtomicReference<Lifecycle.State>()
+        scenario.onActivity { activity ->
+            val launcher = activity.activityResultRegistry.register("result", ActivityResultContracts.StartActivityForResult()) {
+                stateInCallback.set(activity.lifecycle.currentState)
+                form.scanner.start()
+            }
+            form.view.postDelayed({ launcher.launch(Intent(activity, ResultActivity::class.java)) }, 500)
+        }
+        assertTrue("scan did not end", form.done.await(40, TimeUnit.SECONDS))
+        assertEquals("the result should arrive before the activity resumes", Lifecycle.State.STARTED, stateInCallback.get())
+        assertEquals(ScanStatus.FILLED, form.status.get())
     }
 
     @Test fun fullCardFills() {
