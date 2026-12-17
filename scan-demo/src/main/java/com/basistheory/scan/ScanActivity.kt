@@ -9,7 +9,6 @@ import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.basistheory.elements.view.*
-import com.basistheory.scan.demo.BuildConfig
 
 class ScanActivity : AppCompatActivity() {
     private lateinit var scanner: CardScanner
@@ -26,16 +25,7 @@ class ScanActivity : AppCompatActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val replayOnly = BuildConfig.DEBUG && intent.getBooleanExtra("replayOnly", false)
-        val syntheticFields = when (intent.getStringExtra("scanFixture")) {
-            "no-cvv" -> setOf("number", "expiry")
-            "no-expiry" -> setOf("number", "cvc")
-            "number-only" -> setOf("number")
-            "no-number" -> setOf("expiry", "cvc")
-            "amex" -> setOf("number", "expiry", "cvc", "amex")
-            else -> setOf("number", "expiry", "cvc")
-        }
-        if (!replayOnly) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val dp = resources.displayMetrics.density
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -60,9 +50,7 @@ class ScanActivity : AppCompatActivity() {
         label("Card details", 32f)
         val number = CardNumberElement(this).apply { binLookup = false }
         val expiry = CardExpirationDateElement(this)
-        val cvc = CardVerificationCodeElement(this).apply {
-            if (!(BuildConfig.DEBUG && intent.getBooleanExtra("unlinkedCvc", false))) cardNumberElement = number
-        }
+        val cvc = CardVerificationCodeElement(this).apply { cardNumberElement = number }
         listOf(number, expiry, cvc).zip(listOf("Card number", "MM/YY", "CVC")).forEach { (field, title) ->
             field.hint = title
             field.textSize = 20 * dp
@@ -71,7 +59,6 @@ class ScanActivity : AppCompatActivity() {
         }
         val status = label("On-device scan. Review your fields and clear when finished.", 16f)
         status.accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
-        status.tag = "scanStatus"
         val clear = Runnable {
             listOf(number, expiry, cvc).forEach { it.clear() }
             status.text = "Cleared."
@@ -100,16 +87,14 @@ class ScanActivity : AppCompatActivity() {
                 ScanStatus.FAILED -> "Could not read this card. Try again or type the details."
             }
         }
-        if (!replayOnly) button("Scan card") {
+        button("Scan card") {
             if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanner.start(previewIn = previewSlot)
             else permission.launch(Manifest.permission.CAMERA)
         }
-        if (BuildConfig.DEBUG) button("Try synthetic frames") { scanner.start(synthetic = true, previewIn = previewSlot, syntheticFields = syntheticFields) }
         button("Clear") { status.removeCallbacks(clear); clear.run() }
         if (intent.getBooleanExtra("inlineScan", false)) {
             previewSlot = FrameLayout(this).also { form.addView(it, -1, (300 * dp).toInt()) }
         }
-        if (replayOnly) form.postDelayed({ scanner.start(synthetic = true, previewIn = previewSlot, syntheticFields = syntheticFields) }, 1800)
         setContentView(ScrollView(this).apply { addView(form) })
     }
 }

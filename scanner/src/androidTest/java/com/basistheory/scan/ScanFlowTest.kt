@@ -1,0 +1,144 @@
+package com.basistheory.scan
+
+import android.Manifest
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.basistheory.elements.view.CardExpirationDateElement
+import com.basistheory.elements.view.CardNumberElement
+import com.basistheory.elements.view.CardVerificationCodeElement
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+@RunWith(AndroidJUnit4::class)
+class ScanFlowTest {
+    private data class Outcome(val status: ScanStatus, val fields: List<String>, val codeComplete: Boolean)
+
+    private val ended = setOf(
+        ScanStatus.FILLED, ScanStatus.PARTIAL, ScanStatus.CANCELLED, ScanStatus.DENIED,
+        ScanStatus.UNAVAILABLE, ScanStatus.FAILED, ScanStatus.TIMED_OUT,
+    )
+
+    @Before
+    fun grantCamera() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.uiAutomation
+            .executeShellCommand("pm grant ${instrumentation.targetContext.packageName} ${Manifest.permission.CAMERA}")
+            .close()
+    }
+
+    private fun card(vararg printed: String) = FrameSource { index ->
+        if (index >= 9) return@FrameSource null
+        val frame = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(frame)
+        canvas.drawColor(Color.rgb(42, 39, 82))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        fun draw(text: String, x: Float, y: Float, size: Float) {
+            paint.textSize = size
+            canvas.drawText(text, x + index, y, paint)
+        }
+        draw("TEST CARD", 96f, 94f, 30f)
+        if ("number" in printed) {
+            draw("4000 0000", 96f, 188f, 52f)
+            draw("0000 0002", 96f, 256f, 52f)
+        }
+        if ("amex" in printed) draw("3782 822463 10005", 96f, 220f, 52f)
+        if ("expiry" in printed) {
+            draw("VALID", 96f, 302f, 18f)
+            draw("THRU", 96f, 324f, 18f)
+            draw("08/34", 156f, 320f, 36f)
+        }
+        if ("cvc" in printed) draw("123", 474f, 320f, 36f)
+        if ("cid" in printed) draw("CID 1234", 474f, 320f, 36f)
+        draw("REWARDS  XY987654", 96f, 374f, 24f)
+        frame
+    }
+
+    private fun scan(source: FrameSource, inline: Boolean = false, linkedCode: Boolean = true): Outcome {
+        val outcome = AtomicReference<Outcome>()
+        val done = CountDownLatch(1)
+        ActivityScenario.launch(ScanTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val number = CardNumberElement(activity).apply { binLookup = false }
+                val expiry = CardExpirationDateElement(activity)
+                val cvc = CardVerificationCodeElement(activity).apply { if (linkedCode) cardNumberElement = number }
+                val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+                listOf(number, expiry, cvc).forEach { form.addView(it, -1, 160) }
+                val slot = if (inline) FrameLayout(activity).also { form.addView(it, -1, 600) } else null
+                activity.setContentView(form)
+                val scanner = CardScanner(activity, number, expiry, cvc) { status, names ->
+                    if (status in ended) {
+                        outcome.set(Outcome(status, names, cvc.isComplete))
+                        done.countDown()
+                    }
+                }
+                scanner.frameSource = source
+                form.postDelayed({ scanner.start(previewIn = slot) }, 500)
+            }
+            assertTrue("scan did not end", done.await(40, TimeUnit.SECONDS))
+        }
+        return outcome.get()
+    }
+
+    @Test fun fullCardFills() {
+        val result = scan(card("number", "expiry", "cvc"))
+        assertEquals(ScanStatus.FILLED, result.status)
+        assertEquals(listOf("number", "expiry", "cvc"), result.fields)
+    }
+
+    @Test fun inlineFullCardFills() {
+        assertEquals(ScanStatus.FILLED, scan(card("number", "expiry", "cvc"), inline = true).status)
+    }
+
+    @Test fun missingCodeEndsPartial() {
+        val result = scan(card("number", "expiry"))
+        assertEquals(ScanStatus.PARTIAL, result.status)
+        assertEquals(listOf("number", "expiry"), result.fields)
+    }
+
+    @Test fun missingExpiryEndsPartial() {
+        val result = scan(card("number", "cvc"))
+        assertEquals(ScanStatus.PARTIAL, result.status)
+        assertEquals(listOf("number", "cvc"), result.fields)
+    }
+
+    @Test fun numberOnlyEndsPartial() {
+        val result = scan(card("number"))
+        assertEquals(ScanStatus.PARTIAL, result.status)
+        assertEquals(listOf("number"), result.fields)
+    }
+
+    @Test fun missingNumberTimesOut() {
+        val result = scan(card("expiry", "cvc"), inline = true)
+        assertEquals(ScanStatus.TIMED_OUT, result.status)
+        assertEquals(emptyList<String>(), result.fields)
+    }
+
+    @Test fun amexFillsWithFourDigitCode() {
+        val result = scan(card("amex", "expiry", "cid"))
+        assertEquals(ScanStatus.FILLED, result.status)
+        assertTrue("four-digit code not complete", result.codeComplete)
+    }
+
+    @Test fun amexCodeThatDoesNotFitAnUnlinkedFieldEndsPartial() {
+        val result = scan(card("amex", "expiry", "cid"), linkedCode = false)
+        assertEquals(ScanStatus.PARTIAL, result.status)
+        assertEquals(listOf("number", "expiry"), result.fields)
+    }
+}

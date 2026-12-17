@@ -22,6 +22,10 @@ import java.util.concurrent.Executors
 
 enum class ScanStatus { STARTING, SCANNING, PROGRESS, FILLED, PARTIAL, CANCELLED, DENIED, UNAVAILABLE, FAILED, TIMED_OUT }
 
+internal fun interface FrameSource {
+    fun frame(index: Int): Bitmap?
+}
+
 /** One instance per form. Construct before the first edit. */
 class CardScanner(
     private val host: FragmentActivity,
@@ -37,6 +41,7 @@ class CardScanner(
 
     private val fields = listOf(number, expiry, cvc)
     private var current: Session? = null
+    internal var frameSource: FrameSource? = null
 
     init {
         fields.forEach { field ->
@@ -45,18 +50,13 @@ class CardScanner(
     }
 
     @androidx.annotation.MainThread
-    fun start(
-        synthetic: Boolean = false,
-        previewIn: ViewGroup? = null,
-        syntheticFields: Set<String> = setOf("number", "expiry", "cvc"),
-    ) {
+    fun start(previewIn: ViewGroup? = null) {
         if (current != null || fields.any { !it.isEditable }) return
         if (previewIn != null && (!previewIn.isAttachedToWindow || previewIn.width <= 64)) {
             report(ScanStatus.UNAVAILABLE, emptyList())
             return
         }
-        val fixture = BuildConfig.DEBUG && synthetic
-        if (!fixture && host.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+        if (host.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             report(ScanStatus.DENIED, emptyList())
             return
         }
@@ -69,13 +69,13 @@ class CardScanner(
             report(ScanStatus.UNAVAILABLE, emptyList())
             return
         }
-        val session = Session(previewIn, syntheticFields)
+        val session = Session(previewIn)
         activeHosts[host] = true
         current = session
-        session.open(fixture)
+        session.open(frameSource?.takeIf { BuildConfig.DEBUG })
     }
 
-    private inner class Session(val container: ViewGroup?, val syntheticFields: Set<String>) : DefaultLifecycleObserver {
+    private inner class Session(val container: ViewGroup?) : DefaultLifecycleObserver {
         var writing = false
         var securedHost = false
         var committed = false
@@ -112,14 +112,12 @@ class CardScanner(
 
         override fun onPause(owner: LifecycleOwner) = finish(ScanStatus.CANCELLED)
 
-        fun open(fixture: Boolean) {
+        fun open(source: FrameSource?) {
             host.lifecycle.addObserver(this)
-            if (!fixture) {
-                if (container == null) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                if (host.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0) {
-                    host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    securedHost = true
-                }
+            if (container == null) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (host.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0) {
+                host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                securedHost = true
             }
             if (container != null) {
                 container.addOnAttachStateChangeListener(detach)
@@ -138,7 +136,7 @@ class CardScanner(
                 root.addView(this)
             }
             if (container == null) label("Scan card", 28f)
-            message = label(if (fixture) "Synthetic frames • On-device OCR" else "Show the number, expiry and security code.", 17f)
+            message = label("Show the number, expiry and security code.", 17f)
             val box = FrameLayout(host)
             val metrics = host.resources.displayMetrics
             val width = minOf((container?.width ?: metrics.widthPixels) - 64, (metrics.heightPixels * 0.48f * 16 / 9).toInt())
@@ -157,7 +155,7 @@ class CardScanner(
             fun capture() {
                 action.text = "Cancel and type"
                 action.setOnClickListener { finish(ScanStatus.CANCELLED) }
-                if (fixture) replay(box) else bind(box)
+                if (source != null) feed(box, source) else bind(box)
                 report(ScanStatus.SCANNING, emptyList())
                 deadline.start(SystemClock.uptimeMillis())
                 arm()
@@ -203,42 +201,18 @@ class CardScanner(
             }, ContextCompat.getMainExecutor(host))
         }
 
-        fun replay(box: FrameLayout) {
+        fun feed(box: FrameLayout, source: FrameSource) {
             val image = ImageView(host)
             box.addView(image)
-            repeat(9) { index ->
-                main.postDelayed({
-                    if (current !== this) return@postDelayed
-                    val frame = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(frame)
-                    canvas.drawColor(Color.rgb(42, 39, 82))
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
-                        typeface = Typeface.DEFAULT_BOLD
-                    }
-                    fun draw(text: String, x: Float, y: Float, size: Float) {
-                        paint.textSize = size
-                        canvas.drawText(text, x + index, y, paint)
-                    }
-                    draw("TEST CARD", 96f, 94f, 30f)
-                    val amex = "amex" in syntheticFields
-                    if ("number" in syntheticFields && amex) draw("3782 822463 10005", 96f, 220f, 52f)
-                    if ("number" in syntheticFields && !amex) {
-                        draw("4000 0000", 96f, 188f, 52f)
-                        draw("0000 0002", 96f, 256f, 52f)
-                    }
-                    if ("expiry" in syntheticFields) {
-                        draw("VALID", 96f, 302f, 18f)
-                        draw("THRU", 96f, 324f, 18f)
-                        draw("08/34", 156f, 320f, 36f)
-                    }
-                    if ("cvc" in syntheticFields) draw(if (amex) "CID 1234" else "123", 474f, 320f, 36f)
-                    draw("REWARDS  XY987654", 96f, 374f, 24f)
-                    image.setImageBitmap(frame)
-                    val copy = frame.copy(Bitmap.Config.ARGB_8888, false)
-                    executor.execute { process(copy) }
-                }, 200L + index * 600L)
+            fun next(index: Int) {
+                if (current !== this) return
+                val frame = source.frame(index) ?: return
+                image.setImageBitmap(frame)
+                val copy = frame.copy(Bitmap.Config.ARGB_8888, false)
+                executor.execute { process(copy) }
+                main.postDelayed({ next(index + 1) }, 600L)
             }
+            main.postDelayed({ next(0) }, 200L)
         }
 
         fun process(frame: Bitmap) {
