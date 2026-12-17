@@ -1,3 +1,11 @@
+### [2.9.1](https://github.com/Basis-Theory/android-elements/compare/2.9.0...2.9.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* let a scan start from the camera permission callback ([#45](https://github.com/Basis-Theory/android-elements/issues/45)) ([0254cee](https://github.com/Basis-Theory/android-elements/commit/0254ceee5103f33db6cf4cc11a8e47b03b888238))
+
+
 ## [2.9.0](https://github.com/Basis-Theory/android-elements/compare/2.8.2...2.9.0) (2026-12-17)
 
 

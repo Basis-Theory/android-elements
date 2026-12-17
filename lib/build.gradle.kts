@@ -20,7 +20,7 @@ android {
     defaultConfig {
         minSdk = 21
 
-        val versionName = "2.9.0"
+        val versionName = "2.9.1"
         buildConfigField("String", "VERSION_NAME", "\"${versionName}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
