@@ -1,3 +1,11 @@
+## [2.9.0](https://github.com/Basis-Theory/android-elements/compare/2.8.2...2.9.0) (2026-12-17)
+
+
+### Features
+
+* **ENG-9922:** card scanning ([#43](https://github.com/Basis-Theory/android-elements/issues/43)) ([1912717](https://github.com/Basis-Theory/android-elements/commit/191271738c98e0ecf84d7f70d4ecdb75df196483))
+
+
 ### [2.8.2](https://github.com/Basis-Theory/android-elements/compare/2.8.1...2.8.2) (2026-09-18)
 
 
