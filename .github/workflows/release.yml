@@ -60,6 +60,13 @@ jobs:
           github_token: ${{ steps.app-token.outputs.token }}
           branch: ${{ github.ref }}
 
+      - name: Tag the scanner release
+        if: ${{ steps.tag-version.outputs.release_type != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: scanner-${{ steps.tag-version.outputs.new_tag }}
+        run: gh api "repos/${{ github.repository }}/git/refs" -f ref="refs/tags/$TAG" -f sha="${{ github.sha }}"
+
       - name: Stop Deploy Message
         if: always()
         uses: Basis-Theory/public-github-actions/deploy-slack-action@master

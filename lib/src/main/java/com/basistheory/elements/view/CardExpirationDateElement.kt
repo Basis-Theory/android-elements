@@ -29,6 +29,10 @@ class CardExpirationDateElement @JvmOverloads constructor(
         monthRef: ElementValueReference,
         yearRef: ElementValueReference
     ) {
+        if (monthRef.element?.scanProtected == true || yearRef.element?.scanProtected == true) {
+            setText("")
+            return
+        }
         var month = monthRef.getValue().toIntString()
         val year = yearRef.getValue().toIntString()
 
