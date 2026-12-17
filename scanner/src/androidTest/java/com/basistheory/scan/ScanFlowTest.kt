@@ -204,6 +204,39 @@ class ScanFlowTest {
         assertFalse("both scanned cards were cleared", scenario.screenshotsBlocked())
     }
 
+    private fun android.view.View.button(label: String): android.widget.Button? = when {
+        this is android.widget.Button && text == label -> this
+        this is android.view.ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).button(label) }
+        else -> null
+    }
+
+    @Test fun keepingTheEnteredCardCancelsInlineScanAndAllowsAnotherScan() = inActivity { scenario ->
+        val root = scenario.root()
+        val slot = scenario.on { FrameLayout(it).also { view -> root.addView(view, -1, 600) } }
+        val form = scenario.on { Form(it, root, card("number", "expiry", "cvc")) }
+        scenario.on { form.cvc.setText("987") }
+        val statuses = java.util.Collections.synchronizedList(mutableListOf<ScanStatus>())
+        val second = scenario.on {
+            val again = CountDownLatch(1)
+            val scanner = CardScanner(it, form.number, form.expiry, form.cvc) { status, _ ->
+                statuses.add(status)
+                if (status == ScanStatus.SCANNING) again.countDown()
+            }.apply { frameSource = card("number", "expiry", "cvc") }
+            scanner.start(previewIn = slot)
+            scanner to again
+        }
+        val keep = scenario.on { slot.button("Keep card") }
+        assertTrue("keep option shown", keep != null)
+        scenario.on { keep!!.performClick() }
+        assertEquals(listOf(ScanStatus.STARTING, ScanStatus.CANCELLED), statuses.toList())
+        assertEquals(0, scenario.on { slot.childCount })
+        assertFalse("entered code kept", scenario.on { form.cvc.isEmpty })
+        assertTrue(scenario.on { form.number.isEmpty })
+        scenario.on { second.first.start(previewIn = slot) }
+        scenario.on { slot.button("Replace card and clear security code?")!!.performClick() }
+        assertTrue("a new scan can start", second.second.await(10, TimeUnit.SECONDS))
+    }
+
     @Test fun fullCardFills() {
         val result = scan(card("number", "expiry", "cvc"))
         assertEquals(ScanStatus.FILLED, result.status)

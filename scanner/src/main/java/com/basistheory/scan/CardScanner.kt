@@ -181,8 +181,16 @@ class CardScanner(
                 arm()
             }
             if (fields.any { !it.isEmpty }) {
+                val keep = Button(host).apply {
+                    text = "Keep card"
+                    setOnClickListener { finish(ScanStatus.CANCELLED) }
+                }
+                root.addView(keep)
                 action.text = "Replace card and clear security code?"
-                action.setOnClickListener { capture() }
+                action.setOnClickListener {
+                    root.removeView(keep)
+                    capture()
+                }
             } else capture()
         }
 
