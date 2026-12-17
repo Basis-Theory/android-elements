@@ -52,8 +52,11 @@ internal class Agreement {
         fun code(value: String, labeled: Boolean = false) {
             if (value.length == size && value.all { it in '0'..'9' } && (labeled || !pan.contains(value))) codes.add(value)
         }
-        for (raw in rows) {
+        var afterDateLabel = false
+        for (row in rows) {
+            val raw = if (afterDateLabel) "EXP $row" else row
             var text = raw.replaceFirst(dateLabel, "")
+            afterDateLabel = row.isNotEmpty() && text.isEmpty()
             if (text == raw) code(raw.replaceFirst(codeLabel, ""), codeLabel.containsMatchIn(raw))
             else if (text.matches(Regex("[0-9]{2}(20)?[0-9]{2}"))) text = text.take(2) + "/" + text.drop(2)
             iso.matchEntire(text)?.groupValues?.let { text = it[2] + "/" + it[1] }

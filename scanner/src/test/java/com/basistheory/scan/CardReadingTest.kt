@@ -31,6 +31,31 @@ class CardReadingTest {
         assertNull(read("4242 4242 4242 4242", "428", "12/34"))
     }
 
+    @Test fun readsExpiryWhoseLabelIsOnItsOwnRowAsExpiryNotCode() {
+        val result = read("3782 822463 10005", "EXP", "1232")
+        assertEquals("1232", result?.expiry)
+        assertNull(result?.code)
+    }
+
+    @Test fun readsVisaExpiryWhoseLabelIsOnItsOwnRow() {
+        val result = read("4242 4242 4242 4242", "VALID THRU", "1232", "CVV", "123")
+        assertEquals("1232", result?.expiry)
+        assertEquals("123", result?.code)
+    }
+
+    @Test fun readsLabeledCodeAfterExpiryWhoseLabelIsOnItsOwnRow() {
+        val result = read("3782 822463 10005", "EXP", "1232", "CID", "4321")
+        assertEquals("1232", result?.expiry)
+        assertEquals("4321", result?.code)
+    }
+
+    @Test fun neverReadsAnInvalidDateAfterADateLabelAsCode() {
+        val result = read("3782 822463 10005", "EXP", "1399")
+        assertEquals("378282246310005", result?.number)
+        assertNull(result?.expiry)
+        assertNull(result?.code)
+    }
+
     @Test fun rejectsLengthInvalidForBrand() {
         assertNull(read("4242 4242 4242 4242 6"))
     }
