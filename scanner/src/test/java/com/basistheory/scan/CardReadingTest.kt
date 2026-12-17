@@ -27,6 +27,10 @@ class CardReadingTest {
         assertEquals("4242424242424242428", read("4242 4242 4242 4242 428")?.number)
     }
 
+    @Test fun wrappedLongNumberIsNotReadAsShorterNumberAndCode() {
+        assertNull(read("4242 4242 4242 4242", "428", "12/34"))
+    }
+
     @Test fun rejectsLengthInvalidForBrand() {
         assertNull(read("4242 4242 4242 4242 6"))
     }

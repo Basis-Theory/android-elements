@@ -35,7 +35,7 @@ internal class Agreement {
         val numeric = rows.map { it.removePrefix("CARD NUMBER").replace(" ", "").replace("-", "") }
         val candidates = numeric.filter(::valid).toMutableSet()
         numeric.zipWithNext().forEach { (a, b) ->
-            if (a.length in 4..12 && b.length in 4..12 && valid(a + b)) candidates.add(a + b)
+            if (valid(a + b)) candidates.add(a + b)
         }
         val pan = candidates.singleOrNull() ?: return null
         check(confirmed == null || confirmed?.number == pan)
