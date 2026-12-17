@@ -4,8 +4,58 @@ import com.basistheory.elements.service.CardBrandEnricher
 import com.basistheory.elements.view.validation.LuhnValidator
 import java.time.YearMonth
 
-internal class Reading(val number: String, val expiry: String?, val code: String?) {
+internal data class Reading(val number: String, val expiry: String?, val code: String?) {
     val fields = listOfNotNull("number", expiry?.let { "expiry" }, code?.let { "cvc" })
+}
+
+// A labeled value replaces an unlabeled one. Two values of the same strength that disagree leave the field
+// empty, so a misread never settles a payment field once better evidence contradicts it.
+private class Evidence {
+    private var last: String? = null
+    private var lastLabeled = false
+    private var lastAt = 0L
+    private var disputedAt: Boolean? = null
+    var value: String? = null
+        private set
+    var labeled = false
+        private set
+
+    fun forget() {
+        last = null
+    }
+
+    fun observe(candidate: String?, candidateLabeled: Boolean, now: Long) {
+        if (candidate == null) return
+        if (candidate == last && now - lastAt <= 1800) agree(candidate, candidateLabeled && lastLabeled)
+        last = candidate
+        lastLabeled = candidateLabeled
+        lastAt = now
+    }
+
+    private fun agree(candidate: String, candidateLabeled: Boolean) {
+        val dispute = disputedAt
+        if (dispute != null) {
+            if (candidateLabeled && !dispute) settle(candidate, true)
+            return
+        }
+        val current = value
+        when {
+            current == null -> settle(candidate, candidateLabeled)
+            current == candidate -> labeled = labeled || candidateLabeled
+            candidateLabeled && !labeled -> settle(candidate, true)
+            candidateLabeled == labeled -> {
+                value = null
+                labeled = false
+                disputedAt = candidateLabeled
+            }
+        }
+    }
+
+    private fun settle(candidate: String, candidateLabeled: Boolean) {
+        value = candidate
+        labeled = candidateLabeled
+        disputedAt = null
+    }
 }
 
 // Keep candidates inside the scanner. A missed frame does not lose a good
@@ -14,12 +64,11 @@ internal class Agreement {
     private val brands = CardBrandEnricher()
     private var prior = ""
     private var priorTime = 0L
-    private var dateAt = 0L
-    private var codeAt = 0L
-    private var lastDate: String? = null
-    private var lastCode: String? = null
+    private val expiryEvidence = Evidence()
+    private val codeEvidence = Evidence()
     private var confirmed: Reading? = null
     private val dateLabel = Regex("^(?:EXP(?:IRES|IRY|IRATION)?(?: *DATE)?|(?:VALID |GOOD )?(?:THRU|THROUGH|UNTIL)|MM */ *YY(?:YY)?)[:. ]*")
+    private val startLabel = Regex("^(?:VALID *FROM|MEMBER *SINCE|SINCE|FROM|ISSUED?(?: *ON)?)[:. ]*")
     private val codeLabel = Regex("^(?:CV[VC]2?|CID|CSC|SECURITY *CODE|CARD *ID)[:. ]*(?:[0-9]{4} +)?")
     private val datePattern = Regex("([0-9]{1,2}) *[/ .-] *((?:20)?[0-9]{2})(?: +([0-9]{3,4}))?")
     private val bareDate = Regex("[0-9]{2}(?:20)?[0-9]{2}")
@@ -42,22 +91,27 @@ internal class Agreement {
         check(confirmed == null || confirmed?.number == pan)
         val same = pan == prior && now - priorTime <= 1800
         if (!same) {
-            lastDate = null
-            lastCode = null
+            expiryEvidence.forget()
+            codeEvidence.forget()
         }
         prior = pan
         priorTime = now
         val size = brands.evaluateCard(pan)!!.cvcMask.length
-        val dates = mutableSetOf<String>()
-        val codes = mutableSetOf<String>()
+        val dates = mutableMapOf<String, Boolean>()
+        val codes = mutableMapOf<String, Boolean>()
         fun code(value: String, labeled: Boolean = false) {
-            if (value.length == size && value.all { it in '0'..'9' } && (labeled || !pan.contains(value))) codes.add(value)
+            if (value.length == size && value.all { it in '0'..'9' } && (labeled || !pan.contains(value)))
+                codes[value] = codes[value] == true || labeled
         }
         val loneDateLabel = rows.map { it.isNotEmpty() && it.replaceFirst(dateLabel, "").isEmpty() }
+        val loneStartLabel = rows.map { it.isNotEmpty() && it.replaceFirst(startLabel, "").isEmpty() }
         val looseValues = mutableListOf<String>()
         for ((index, row) in rows.withIndex()) {
-            val raw = if (index > 0 && loneDateLabel[index - 1] && row.matches(bareDate)) "EXP $row" else row
+            if (row.isEmpty() || startLabel.containsMatchIn(row) || (index > 0 && loneStartLabel[index - 1])) continue
+            val afterDateLabel = index > 0 && loneDateLabel[index - 1]
+            val raw = if (afterDateLabel && row.matches(bareDate)) "EXP $row" else row
             var text = raw.replaceFirst(dateLabel, "")
+            val labeledDate = text != raw || afterDateLabel
             if (text == raw) {
                 val labeled = codeLabel.containsMatchIn(raw)
                 if (!labeled && raw.matches(bareDate)) looseValues.add(raw) else code(raw.replaceFirst(codeLabel, ""), labeled)
@@ -68,19 +122,23 @@ internal class Agreement {
             val month = match[1].toInt()
             val year = match[2].takeLast(2)
             if (month !in 1..12 || YearMonth.of(2000 + year.toInt(), month) < YearMonth.now()) continue
-            dates.add(match[1].padStart(2, '0') + year)
+            val date = match[1].padStart(2, '0') + year
+            dates[date] = dates[date] == true || labeledDate
             code(match[3])
         }
+        if (loneStartLabel.any { it }) dates.values.removeAll { !it }
         if (loneDateLabel.none { it } || dates.isNotEmpty()) looseValues.forEach { code(it) }
-        val date = dates.singleOrNull()
-        val candidate = codes.singleOrNull()
-        val expiry = confirmed?.expiry ?: date?.takeIf { it == lastDate && now - dateAt <= 1800 }
-        val cvc = confirmed?.code ?: candidate?.takeIf { it == lastCode && now - codeAt <= 1800 }
-        if (date != null) { lastDate = date; dateAt = now }
-        if (candidate != null) { lastCode = candidate; codeAt = now }
+        fun <K> Map<K, Boolean>.pick(): Pair<K, Boolean>? =
+            (filterValues { it }.keys.singleOrNull() ?: keys.singleOrNull())?.let { it to getValue(it) }
+        val date = dates.pick()
+        val candidate = codes.pick()
+        expiryEvidence.observe(date?.first, date?.second == true, now)
+        codeEvidence.observe(candidate?.first, candidate?.second == true, now)
         if (!same && confirmed == null) return null
+        val expiry = expiryEvidence.value
+        val cvc = codeEvidence.value?.takeUnless { !codeEvidence.labeled && it == expiry }
         val result = Reading(pan, expiry, cvc)
-        if (result.fields == confirmed?.fields) return null
+        if (result == confirmed) return null
         confirmed = result
         return result
     }

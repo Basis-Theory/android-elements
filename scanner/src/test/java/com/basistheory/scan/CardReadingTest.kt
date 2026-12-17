@@ -11,6 +11,72 @@ class CardReadingTest {
         return gate.observe(lines.toList(), 500)
     }
 
+    private fun readFrames(vararg frames: List<String>): Reading? {
+        val gate = Agreement()
+        var result: Reading? = null
+        frames.forEachIndexed { index, frame -> gate.observe(frame, index * 500L)?.let { result = it } }
+        return result
+    }
+
+    private val amex = "3782 822463 10005"
+
+    @Test fun labeledCodeReplacesALooseValueReadEarlier() {
+        val loose = listOf(amex, "1232")
+        val labeled = listOf(amex, "EXP 12/32", "CID 4321")
+        val result = readFrames(loose, loose, labeled, labeled)
+        assertEquals("1232", result?.expiry)
+        assertEquals("4321", result?.code)
+    }
+
+    @Test fun looseValueThatIsTheExpiryIsNotKeptAsCode() {
+        val loose = listOf(amex, "1232")
+        val labeled = listOf(amex, "EXP 12/32")
+        val result = readFrames(loose, loose, labeled, labeled)
+        assertEquals("1232", result?.expiry)
+        assertNull(result?.code)
+    }
+
+    @Test fun looseValueNeverReplacesALabeledCode() {
+        val labeled = listOf(amex, "CID 4321", "EXP 12/32")
+        val loose = listOf(amex, "5678", "EXP 12/32")
+        val result = readFrames(labeled, labeled, loose, loose)
+        assertEquals("4321", result?.code)
+    }
+
+    @Test fun twoLabeledCodesThatDisagreeLeaveTheCodeEmpty() {
+        val first = listOf(amex, "CID 4321", "EXP 12/32")
+        val second = listOf(amex, "CID 5678", "EXP 12/32")
+        val result = readFrames(first, first, second, second, first, first)
+        assertEquals("1232", result?.expiry)
+        assertNull(result?.code)
+    }
+
+    @Test fun labeledExpiryReplacesALooseDateReadEarlier() {
+        val loose = listOf("4242 4242 4242 4242", "01/35")
+        val labeled = listOf("4242 4242 4242 4242", "VALID THRU 12/32")
+        assertEquals("1232", readFrames(loose, loose, labeled, labeled)?.expiry)
+    }
+
+    @Test fun labeledCodeWinsOverALooseValueInTheSameFrame() {
+        val result = read(amex, "9876", "CID 4321", "12/32")
+        assertEquals("4321", result?.code)
+    }
+
+    @Test fun neverReadsAStartDateAsExpiry() {
+        assertNull(read("4242 4242 4242 4242", "VALID FROM 01/35")?.expiry)
+        assertNull(read("4242 4242 4242 4242", "VALID FROM", "01/35")?.expiry)
+        assertNull(read("4242 4242 4242 4242", "MEMBER SINCE", "01/35")?.expiry)
+    }
+
+    @Test fun leavesAnUnlabeledDateUnreadWhenAStartLabelIsSeparate() {
+        assertNull(read("4242 4242 4242 4242", "01/35", "VALID FROM")?.expiry)
+    }
+
+    @Test fun readsTheExpiryNextToAStartDate() {
+        val result = read("4242 4242 4242 4242", "VALID FROM", "01/35", "VALID THRU", "12/32")
+        assertEquals("1232", result?.expiry)
+    }
+
     @Test fun readsAllFields() {
         val result = read("4242 4242 4242 4242", "VALID THRU", "12/32", "CVV", "123")
         assertEquals("4242424242424242", result?.number)
