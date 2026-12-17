@@ -17,6 +17,9 @@ class ElementValueReference(private val valueGetter: () -> String?) {
         _getValueType = getValueType ?: ElementValueType.STRING
     }
 
+    internal val element: TextElement?
+        get() = _element
+
     internal fun getValue(): String? {
         if (_element != null && _element?.isComplete == false)
             throw IncompleteElementException(_element?.id ?: -1)

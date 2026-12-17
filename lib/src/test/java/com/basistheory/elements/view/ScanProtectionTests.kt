@@ -50,6 +50,60 @@ class ScanProtectionTests {
     }
 
     @Test
+    fun `a second expiry built from a scanned expiry stays empty`() {
+        val expiry = CardExpirationDateElement(activity).apply { setText("12/34") }
+        expiry.protectScanInput()
+        val mirror = CardExpirationDateElement(activity)
+        mirror.setValueRef(expiry.month(), expiry.year())
+        expectThat(mirror.isEmpty).isTrue()
+    }
+
+    @Test
+    fun `a second expiry built from a typed expiry is filled`() {
+        val expiry = CardExpirationDateElement(activity).apply { setText("12/34") }
+        val mirror = CardExpirationDateElement(activity)
+        mirror.setValueRef(expiry.month(), expiry.year())
+        expectThat(mirror.getText()).isEqualTo("12/34")
+    }
+
+    @Test
+    fun `a field mirroring a scanned expiry reference stays empty`() {
+        val expiry = CardExpirationDateElement(activity).apply { setText("12/34") }
+        expiry.protectScanInput()
+        val month = TextElement(activity)
+        val formatted = TextElement(activity)
+        month.setValueRef(expiry.month())
+        formatted.setValueRef(expiry.format("MM/yyyy"))
+        expectThat(month.isEmpty).isTrue()
+        expectThat(formatted.isEmpty).isTrue()
+    }
+
+    @Test
+    fun `a field mirroring a typed expiry reference is filled`() {
+        val expiry = CardExpirationDateElement(activity).apply { setText("12/34") }
+        val month = TextElement(activity)
+        month.setValueRef(expiry.month())
+        expectThat(month.getText()).isEqualTo("12")
+    }
+
+    @Test
+    fun `a field mirroring a scanned element stays empty`() {
+        number.protectScanInput()
+        val mirror = TextElement(activity)
+        mirror.setValueRef(number)
+        number.setText("4242424242424242")
+        expectThat(mirror.isEmpty).isTrue()
+    }
+
+    @Test
+    fun `scanned expiry references still resolve for tokenization`() {
+        val expiry = CardExpirationDateElement(activity).apply { setText("12/34") }
+        expiry.protectScanInput()
+        expectThat(expiry.month().getValue()).isEqualTo("12")
+        expectThat(expiry.year().getValue()).isEqualTo("2034")
+    }
+
+    @Test
     fun `scan fields block copy, cut and select all`() {
         val input = SensitiveEditText(activity)
         input.setText("4242424242424242")

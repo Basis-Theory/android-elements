@@ -176,7 +176,7 @@ open class TextElement @JvmOverloads constructor(
     }
 
     fun setValueRef(elementValueReference: ElementValueReference) {
-        setText(elementValueReference.getValue())
+        setText(if (elementValueReference.element?.scanProtected == true) "" else elementValueReference.getValue())
         _editText.requestLayout()
     }
 
