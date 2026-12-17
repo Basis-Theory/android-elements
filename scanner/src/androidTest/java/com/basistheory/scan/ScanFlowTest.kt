@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -237,6 +238,37 @@ class ScanFlowTest {
         scenario.on { second.first.start(previewIn = slot) }
         scenario.on { slot.button("Replace card and clear security code?")!!.performClick() }
         assertTrue("a new scan can start", second.second.await(10, TimeUnit.SECONDS))
+    }
+
+    private fun ActivityScenario<ScanTestActivity>.startIn(state: Lifecycle.State, form: Form) {
+        moveToState(state)
+        val stateAtStart = on { activity -> activity.lifecycle.currentState.also { form.scanner.start() } }
+        assertEquals(state, stateAtStart)
+    }
+
+    @Test fun scanStartedWhileTheActivityIsPausedFills() = inActivity { scenario ->
+        val root = scenario.root()
+        val form = scenario.on { Form(it, root, card("number", "expiry", "cvc")) }
+        scenario.startIn(Lifecycle.State.STARTED, form)
+        assertTrue("scan did not end", form.done.await(40, TimeUnit.SECONDS))
+        assertEquals(ScanStatus.FILLED, form.status.get())
+    }
+
+    @Test fun scanStartedWhileTheActivityIsPausedEndsWhenTheActivityStops() = inActivity { scenario ->
+        val root = scenario.root()
+        val form = scenario.on { Form(it, root, card()) }
+        scenario.startIn(Lifecycle.State.STARTED, form)
+        scenario.moveToState(Lifecycle.State.CREATED)
+        assertTrue("scan did not end", form.done.await(5, TimeUnit.SECONDS))
+        assertEquals(ScanStatus.CANCELLED, form.status.get())
+    }
+
+    @Test fun scanStartedWhileTheActivityIsStoppedIsUnavailable() = inActivity { scenario ->
+        val root = scenario.root()
+        val form = scenario.on { Form(it, root, card("number", "expiry", "cvc")) }
+        scenario.startIn(Lifecycle.State.CREATED, form)
+        assertTrue("scan did not end", form.done.await(5, TimeUnit.SECONDS))
+        assertEquals(ScanStatus.UNAVAILABLE, form.status.get())
     }
 
     @Test fun fullCardFills() {

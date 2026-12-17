@@ -87,7 +87,7 @@ class CardScanner(
             report(ScanStatus.DENIED, emptyList())
             return
         }
-        if (!host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+        if (!host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
             fields.any { !it.isAttachedToWindow }) {
             report(ScanStatus.UNAVAILABLE, emptyList())
             return
@@ -137,6 +137,9 @@ class CardScanner(
         }
 
         override fun onPause(owner: LifecycleOwner) = finish(ScanStatus.CANCELLED)
+
+        // A scan started while paused never sees onPause, so leaving the screen must also end it.
+        override fun onStop(owner: LifecycleOwner) = finish(ScanStatus.CANCELLED)
 
         fun open(source: FrameSource?) {
             host.lifecycle.addObserver(this)
